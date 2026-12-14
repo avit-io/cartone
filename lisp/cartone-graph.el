@@ -1,0 +1,136 @@
+;;; cartone-graph.el --- The first reading of a term: its graph, flat  -*- lexical-binding: t; -*-
+
+;;; Commentary:
+;; The graph of a system is its nodes, the units with their paths; its edges, from the port
+;; of a node that provides to the port of a node that requires; and its boundaries, the boxes.
+;; What the system provides goes to the world, the path (world).
+;;
+;; It is a fold.  Each term says, besides its nodes and edges, how it meets who holds it: :outs,
+;; where each port it provides comes from, (at PATH PORT) a node or (from PORT) a port it
+;; requires, passed on; and :ins, who inside consumes each port it requires.  A box joins its
+;; wires by following :outs to a node: that is the composition of the wires across boundaries.
+;;
+;; Only a well wired system has a graph: `cartone-graph' signals `cartone-wrong' with the
+;; problems otherwise, and with an `open' problem if the system still requires something.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'cartone)
+(require 'cartone-check)
+
+(defun cartone--unit-reading (path term)
+  "The reading of the unit TERM at PATH."
+  (pcase-let ((`(unit ,_ ,image ,replicas ,provides ,requires) term))
+    (list :nodes (list (list 'node path image replicas provides requires))
+          :edges nil
+          :boundaries nil
+          :outs (seq-map (lambda (provide) (list (car provide) 'at path (car provide))) provides)
+          :ins (seq-map (pcase-lambda (`(,port ,protocol)) (list port (list path port protocol)))
+                        requires))))
+
+(defun cartone--box-reading (path term readings)
+  "The reading of the box TERM at PATH, from the READINGS of its parts."
+  (pcase-let ((`(box ,_ ,_ ,_ ,_ ,wires) term))
+    (cl-labels ((part (name key) (plist-get (alist-get name readings) key))
+                (source (from)
+                  (pcase from
+                    (`(self ,port) (list 'from port))
+                    (`(,name ,port)
+                     (pcase (alist-get port (part name :outs))
+                       (`(from ,inner)
+                        (source (car (seq-find (lambda (wire) (equal (cadr wire) (list name inner)))
+                                               wires))))
+                       (at at))))))
+      (let (edges ins outs)
+        (pcase-dolist (`(,from ,to) wires)
+          (let ((source (source from)))
+            (pcase to
+              (`(self ,port) (push (cons port source) outs))
+              (`(,name ,port)
+               (let ((consumers (alist-get port (part name :ins))))
+                 (pcase source
+                   (`(at ,ppath ,pport)
+                    (pcase-dolist (`(,cpath ,cport ,protocol) consumers)
+                      (push (list 'edge (list ppath pport) (list cpath cport) protocol) edges)))
+                   (`(from ,outer)
+                    (setf (alist-get outer ins) (append (alist-get outer ins) consumers)))))))))
+        (list :nodes (seq-mapcat (lambda (r) (plist-get (cdr r) :nodes)) readings)
+              :edges (append (seq-mapcat (lambda (r) (plist-get (cdr r) :edges)) readings)
+                             (nreverse edges))
+              :boundaries (cons (list 'boundary path)
+                                (seq-mapcat (lambda (r) (plist-get (cdr r) :boundaries)) readings))
+              :outs (nreverse outs)
+              :ins ins)))))
+
+(defun cartone--reading (term)
+  "The reading of TERM for its graph."
+  (cartone-fold #'cartone--unit-reading #'cartone--box-reading term))
+
+(defun cartone-open (term)
+  "The problem of TERM if, well wired, it still requires something.
+It says who inside needs it."
+  (let ((requires (cdr (cartone-interface term))))
+    (when requires
+      (let ((ins (plist-get (cartone--reading term) :ins)))
+        (list (cartone-problem 'open :at (list (cartone-name term))
+                               :requires (seq-map (pcase-lambda (`(,port ,protocol))
+                                                    (list port protocol
+                                                          (seq-map (pcase-lambda (`(,p ,q ,_)) (list p q))
+                                                                   (alist-get port ins))))
+                                                  requires)))))))
+
+(defun cartone-graph (term)
+  "The graph of the system TERM: (graph NODES EDGES BOUNDARIES).
+A node is (node PATH IMAGE REPLICAS PROVIDES REQUIRES), an edge
+\(edge (PATH PORT) (PATH PORT) PROTOCOL) from who provides to who consumes, a
+boundary (boundary PATH).  What TERM provides is consumed by the world, the
+path (world).  A box at the top is needed: it is the namespace of its units."
+  (cartone-ensure (cartone-check term))
+  (cartone-ensure (and (eq (car term) 'unit)
+                       (list (cartone-problem 'not-a-box :at (list (cartone-name term))))))
+  (cartone-ensure (cartone-open term))
+  (let ((reading (cartone--reading term)))
+    (list 'graph
+          (plist-get reading :nodes)
+          (append (plist-get reading :edges)
+                  (seq-map (pcase-lambda (`(,port at ,ppath ,pport))
+                             (list 'edge (list ppath pport) (list '(world) port)
+                                   (cadr (assq port (car (cartone-interface term))))))
+                           (plist-get reading :outs)))
+          (plist-get reading :boundaries))))
+
+(defconst cartone-nothing '(graph nil nil nil)
+  "The graph of an empty cluster.")
+
+(defun cartone-graph-canonical (graph)
+  "GRAPH with its nodes, edges and boundaries in one order: to compare two."
+  (pcase-let ((`(graph ,nodes ,edges ,boundaries) graph))
+    (let ((sorted (lambda (list) (seq-sort-by #'prin1-to-string #'string< list))))
+      (list 'graph (funcall sorted nodes) (funcall sorted edges) (funcall sorted boundaries)))))
+
+(defun cartone-node (graph path)
+  "The node of GRAPH at PATH."
+  (seq-find (lambda (n) (equal (nth 1 n) path)) (nth 1 graph)))
+
+(cartone-deftext open "a system that still requires" (at requires)
+  (format "%s is lowered as a system, and it requires %s. Outside a system there is no one to feed it."
+          (cartone-path-text at)
+          (cartone--list (seq-map (pcase-lambda (`(,port ,protocol ,_)) (format "%s (%s)" port protocol))
+                                  requires)))
+  "Inside, it is needed by:"
+  (cons 'code (seq-mapcat (pcase-lambda (`(,port ,_ ,consumers))
+                            (seq-map (pcase-lambda (`(,path ,p))
+                                       (format "%-12s %s, port %s" port (cartone-path-text path) p))
+                                     consumers))
+                          requires))
+  "Put the system in a box with a part that provides it, and a wire between them.")
+
+(cartone-deftext not-a-box "a unit alone" (at)
+  (format "%s is a unit, and a system is a box: the box at the top is the namespace of what is inside."
+          (cartone-path-text at))
+  (format "Put it in a box: (cartone-box* 'NAME :parts (list ...) :wires ...)."))
+
+(provide 'cartone-graph)
+;;; cartone-graph.el ends here

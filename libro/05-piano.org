@@ -1,0 +1,106 @@
+#+title: Il piano
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Da un grafo all'altro
+
+Il piano confronta due grafi elemento per elemento, per tipo e cammino, e
+un filo per la porta che alimenta. Poi:
+
+1. applica ciò che è nuovo o cambiato, nell'ordine degli strati;
+2. aspetta i carichi applicati;
+3. riavvia i carichi che non sono cambiati, ma un loro filo sì: un pod
+   legge l'ambiente una volta sola;
+4. aspetta i riavviati;
+5. cancella ciò che non c'è più, in ordine inverso, e ciò che un elemento
+   cambiato non fa più.
+
+Il passo 3 è ciò che un manifest non sa dire. Si potrebbe mettere un hash
+dei collegamenti nel template del pod, ma allora il carico dipenderebbe
+dai fili, e lo spolvero non sarebbe più per elementi. Il riavvio sta nel
+piano, dove si sa perché succede.
+
+* I pagamenti cambiano database
+
+Nella seconda versione i pagamenti hanno un database loro. La scatola
+=shop-payments= è lo stesso valore; cambia un filo solo:
+
+#+begin_src emacs-lisp
+(nth 5 shop-v2)
+#+end_src
+
+#+RESULTS:
+: (((pgpay sql) (payments db)) ((payments api) (web pay)) ((web http) (self www)))
+
+#+begin_src emacs-lisp :results output vector
+(pcase-dolist (`(,what ,refs . ,_) (cartone-plan (cartone-graph shop-v1) (cartone-graph shop-v2)))
+  (princ (format "%-8s %s\n" what (string-join refs (concat "\n" (make-string 9 ?\s))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apply    Service/shop/pgpay
+         ConfigMap/shop-payments/api-db
+         NetworkPolicy/shop/shop.payments.api.db
+         ConfigMap/shop-payments/worker-db
+         NetworkPolicy/shop/shop.payments.worker.db
+         Deployment/shop/pgpay
+wait     Deployment/shop/pgpay
+restart  Deployment/shop-payments/api
+         Deployment/shop-payments/worker
+wait     Deployment/shop-payments/api
+         Deployment/shop-payments/worker
+#+end_example
+
+Nessun Deployment dei pagamenti è riapplicato, ma entrambi sono riavviati,
+e solo dopo che il nuovo database è pronto. Il vecchio =pg= resta: è
+ancora nel sistema, anche se nessuno lo usa (il capitolo 4 lo nota).
+
+All'indietro, il database dei pagamenti se ne va per ultimo:
+
+#+begin_src emacs-lisp :results output vector
+(pcase-dolist (`(,what ,refs . ,_) (cartone-plan (cartone-graph shop-v2) (cartone-graph shop-v1)))
+  (princ (format "%-8s %s\n" what (string-join refs (concat "\n" (make-string 9 ?\s))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apply    ConfigMap/shop-payments/api-db
+         NetworkPolicy/shop/shop.payments.api.db
+         ConfigMap/shop-payments/worker-db
+         NetworkPolicy/shop/shop.payments.worker.db
+restart  Deployment/shop-payments/api
+         Deployment/shop-payments/worker
+wait     Deployment/shop-payments/api
+         Deployment/shop-payments/worker
+delete   Deployment/shop/pgpay
+         Service/shop/pgpay
+#+end_example
+
+* Dal cluster vuoto
+
+#+begin_src emacs-lisp
+(seq-map (lambda (step) (list (car step) (length (cadr step))))
+         (cartone-plan cartone-nothing (cartone-graph shop-v1)))
+#+end_src
+
+#+RESULTS:
+: ((apply 19) (wait 4))
+
+Diciannove risorse in un colpo, poi i quattro carichi.
+
+* Un piano è un valore
+
+Un piano non fa niente: si guarda, si confronta, si prova. =cartone-perform=
+è un cluster che fa ciò che gli si dice, per le leggi:
+
+#+begin_src emacs-lisp
+(let ((g1 (cartone-graph shop-v1)) (g2 (cartone-graph shop-v2)))
+  (equal (seq-sort-by #'cartone-ref #'string< (cartone-perform (cartone-plan g1 g2) (cartone-spolvero g1)))
+         (seq-sort-by #'cartone-ref #'string< (cartone-spolvero g2))))
+#+end_src
+
+#+RESULTS:
+: t
+
+Chi lo esegue davvero è al bordo: un verbo di Concione, per esempio
+(capitolo 6).

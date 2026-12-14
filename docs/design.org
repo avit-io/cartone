@@ -1,0 +1,127 @@
+#+title: Cartone: il disegno
+#+subtitle: Sistemi per cablaggio, e Kubernetes come spolvero
+
+* L'idea
+
+Le risorse di Kubernetes sono un linguaggio intermedio, non ciò che si
+scrive. Si scrive un sistema come diagramma di cablaggio; le risorse, il
+piano, il diagramma, ciò che il cluster risponde sono sue letture, e
+ciascuna si dice nelle sue parole.
+
+* Il modello
+
+Un termine è una somma di Sinopia (=cartone-term=):
+
+#+begin_src emacs-lisp :eval no
+(unit NAME IMAGE REPLICAS PROVIDES REQUIRES)   ; PROVIDES: (PORTA PROTOCOLLO NUMERO)
+(box  NAME PROVIDES REQUIRES PARTS WIRES)      ; REQUIRES: (PORTA PROTOCOLLO); WIRES: (SORGENTE POZZO)
+#+end_src
+
+Una porta offre o chiede e parla un protocollo. L'interfaccia è tutto ciò
+che si vede da fuori. Dentro una scatola un filo va da una sorgente (ciò
+che una parte offre, o la scatola chiede: =(self p)=) a un pozzo (ciò che
+una parte chiede, o la scatola offre). Ogni pozzo ha un filo solo; una
+sorgente quanti ne vuole. Un sistema è un termine chiuso: non chiede
+niente.
+
+È l'operad dei diagrammi di cablaggio orientati: le scatole sono le
+operazioni, le interfacce i tipi, sostituire una scatola a una parte è la
+composizione. =cartone-inline= la disfa, e la legge di associatività dice
+che il grafo non cambia.
+
+* Le letture
+
+Ogni lettura è un'algebra data a =cartone-fold=. La prima è il grafo
+(=cartone-graph=): nodi, archi da chi offre a chi chiede, confini. Dal
+grafo:
+
+| lettura          | funzione                          |
+|------------------+-----------------------------------|
+| risorse          | =cartone-spolvero=                |
+| ritorno          | =cartone-lift=                    |
+| raggiungibilità  | =cartone-reach=                   |
+| piano            | =cartone-plan=                    |
+| diagramma        | =cartone-mermaid=                 |
+| sorgente         | =cartone-source= (dal termine)    |
+
+* Lo spolvero
+
+Ogni risorsa nasce da un elemento solo, e ogni elemento sta in uno
+strato:
+
+| strato    | elemento          | risorse                                                |
+|-----------+-------------------+--------------------------------------------------------|
+| confine   | una scatola       | Namespace, NetworkPolicy che nega                      |
+| indirizzo | un nodo che offre | Service, con =appProtocol=                             |
+| filo      | un arco           | ConfigMap per chi chiede, NetworkPolicy per chi offre; Ingress verso il mondo |
+| carico    | un nodo           | Deployment, con =envFrom= dei suoi collegamenti        |
+
+L'ordine degli strati non dipende dal cablaggio, quindi un cablaggio
+ciclico non fa un ordine ciclico. Un carico conosce i nomi dei suoi
+collegamenti (=foglia-porta=) e non chi li alimenta: ricollegare cambia
+una ConfigMap. I nomi sono senza trattini, così ogni giunzione con il
+trattino è iniettiva.
+
+* Gli errori
+
+Un problema è un valore =(KIND :at PATH ...)=; il suo testo è una lettura
+(=cartone-text=). Quattro regole: dice dove; dice che cosa ha trovato, che
+cosa si aspettava e che cosa c'è invece; una causa, un problema (un filo
+conta per il pozzo che il suo rimedio alimenterebbe); quando il rimedio è
+uno, lo dà come valore (=:fix=, applicato da =cartone-mend=).
+
+| tipo           | dove nasce               | rimedio                          |
+|----------------+--------------------------+----------------------------------|
+| =bad-name=     | un nome                  | un nome, detto nel testo          |
+| =twice=        | due parti o porte        | —                                |
+| =bad-image=    | un'unità                 | —                                |
+| =bad-replicas= | un'unità                 | —                                |
+| =no-protocol=  | una porta                | il più vicino, detto nel testo   |
+| =not-a-wire=   | un filo                  | —                                |
+| =no-part=      | un estremo               | la parte più vicina              |
+| =no-port=      | un estremo               | la porta più vicina, del ruolo giusto |
+| =wrong-way=    | un estremo               | —                                |
+| =backwards=    | un filo                  | il filo rovesciato               |
+| =mismatch=     | un filo                  | l'unica sorgente del protocollo  |
+| =unfed=        | un pozzo                 | l'unica sorgente del protocollo  |
+| =overfed=      | un pozzo                 | —                                |
+| =round=        | fili che girano          | —                                |
+| =open=         | un sistema che chiede    | —                                |
+| =too-long=     | un limite di Kubernetes  | —                                |
+| =refused=      | il cluster rifiuta       | —                                |
+| =waiting=      | un'unità non parte       | —                                |
+| =stranger=     | una risorsa di nessuno   | —                                |
+| =unused=       | (nota) una sorgente sola | —                                |
+
+Gli errori del cluster tornano al termine con =cartone-explain=: dal
+riferimento della risorsa all'elemento, dall'elemento al cammino, e da
+ogni campo (=spec.template.spec.containers[0].image=) alle parole del
+termine (l'immagine dell'unità, con il suo valore).
+
+* Il piano
+
+Applica ciò che è nuovo o cambiato per strati, aspetta i carichi,
+riavvia i carichi invariati con un filo cambiato, aspetta, cancella ciò
+che non c'è più e ciò che un elemento cambiato non fa più. È un valore;
+=cartone-perform= è il cluster delle leggi.
+
+* Il ritorno
+
+=cartone-lift= rilegge il grafo dai campi che Kubernetes usa. Su un
+cluster vero anche altri scrivono, e la legge giusta è quella di una
+lente: =get= dà il grafo e un complemento con ciò che non è nostro,
+=put= rimette insieme, e =put(get s) = s=, =get(put g c) = g=. Il
+complemento c'è già nel server-side apply: i field manager. Cartone
+applicherebbe come manager =cartone= e possiederebbe solo i campi che
+genera.
+
+* Che cosa resta fuori
+
+| punto          | il problema                                             | una strada                              |
+|----------------+---------------------------------------------------------+-----------------------------------------|
+| segreti        | un Secret non si legge da un altro namespace            | il filo genera un riferimento, un controller lo riempie |
+| parametri      | risorse, probe, variabili non sono struttura            | moduli o unificazione sui campi dell'unità |
+| stato          | un nodo con dati non si cancella come gli altri         | un tipo di nodo con storage, e un =delete= che chiede |
+| risorse d'altri | un CRD che offre postgres                              | un'unità =raw=, con interfaccia dichiarata |
+| etichette      | 63 caratteri, e i cammini profondi li superano          | oggi =too-long=; poi un hash del cammino |
+| il bordo       | chi applica il piano e porta indietro le risposte       | un oggetto =cluster= di Concione         |

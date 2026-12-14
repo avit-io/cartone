@@ -1,0 +1,36 @@
+/* The site of cartone in Ocra, like bottega's and Intonaco's: every colour and typeface is a token
+   of ocra.css, which comes first. Here we only say where things go. */
+body { margin: 0; }
+#preamble, #content { max-width: 40em; margin: 0 auto; padding: 0 var(--space-4); }
+#content { padding-bottom: var(--space-16); }
+
+/* On top: the way back to the index. */
+#preamble nav { padding: var(--space-4) 0; border-bottom: 2px solid var(--surface-lead-strong); }
+#preamble nav a {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  font-family: var(--font-sans); color: var(--ink-muted); text-decoration: none;
+}
+
+h1, h2, h3, h4 { font-family: var(--font-display); color: var(--ink); line-height: 1.2; }
+h1.title { margin: var(--space-10) 0 var(--space-6); font-size: 2em; }
+.subtitle { margin: calc(-1 * var(--space-4)) 0 var(--space-10); font-size: 1.1em; font-style: italic; color: var(--ink-muted); }
+h2 { margin-top: var(--space-10); border-bottom: 2px solid var(--surface-lead-strong); padding-bottom: var(--space-1); }
+a, a:visited { color: var(--syn-apply); }
+
+/* The chapter's sections, at its top. */
+#table-of-contents { background: var(--surface-lead); padding: var(--space-4) var(--space-6); }
+#table-of-contents h2 { display: none; }
+#table-of-contents ul { margin: 0; padding-left: var(--space-4); list-style: none; }
+#table-of-contents a { font-family: var(--font-sans); }
+
+/* Code. */
+code, pre { font-family: var(--font-mono); font-size: 0.85em; }
+pre { background: var(--surface-sunken); line-height: 24px; padding: var(--space-4) var(--space-6); overflow-x: auto; margin: var(--space-4) 0 0; }
+/* An answer comes right after its example; a diagram stands alone and looks like code. */
+.org-src-container + pre.example { background: var(--surface-raised); margin-top: 0; color: var(--ink-muted); }
+.org-src-container + pre.example::before { content: "⇒ "; }
+
+/* Tables: keys on the left. */
+table { border-collapse: collapse; margin: var(--space-4) 0; background: var(--surface-raised); }
+td, th { padding: var(--space-1) var(--space-4); vertical-align: top; text-align: left; }
+blockquote { margin: var(--space-4) 0; padding-left: var(--space-4); border-left: 3px solid var(--syn-apply); color: var(--ink-muted); }

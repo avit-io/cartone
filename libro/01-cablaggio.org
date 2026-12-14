@@ -1,0 +1,172 @@
+#+title: Il cablaggio
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Un'unità
+
+Un'unità è un carico: un'immagine, quante copie, e le sue porte. Una
+porta /offre/ o /chiede/, e parla un protocollo.
+
+#+begin_src emacs-lisp
+(cartone-unit* 'api :image "pay/api:2.1" :replicas 2
+               :provides '((http http 8080))
+               :requires '((db postgres)))
+#+end_src
+
+#+RESULTS:
+: (unit api "pay/api:2.1" 2 ((http http 8080)) ((db postgres)))
+
+Ciò che offre ha anche il numero della porta del container. Ciò che
+chiede no: dove sta chi offre, l'unità non lo sa, e non le serve saperlo.
+
+I protocolli sono pochi, e sono dati:
+
+#+begin_src emacs-lisp
+cartone-protocols
+#+end_src
+
+#+RESULTS:
+: (http postgres redis)
+
+* L'interfaccia
+
+Da fuori, di un termine si vede solo l'interfaccia: che cosa offre e che
+cosa chiede, ciascuna porta con il suo protocollo.
+
+#+begin_src emacs-lisp
+(cartone-interface
+ (cartone-unit* 'api :image "pay/api:2.1"
+                :provides '((http http 8080)) :requires '((db postgres))))
+#+end_src
+
+#+RESULTS:
+: (((http http)) (db postgres))
+
+* Una scatola
+
+Una scatola tiene parti e fili, e ha anch'essa un'interfaccia. I
+pagamenti del negozio del libro (=examples/cartone-shop.el=) sono un'api e
+un worker sullo stesso database, che i pagamenti chiedono e non hanno:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-source shop-payments))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+(cartone-box* 'payments
+  :provides '((api http))
+  :requires '((db postgres))
+  :parts (list (cartone-unit* 'api :image "pay/api:2.1" :replicas 2
+                 :provides '((http http 8080))
+                 :requires '((db postgres)))
+               (cartone-unit* 'worker :image "pay/worker:2.1"
+                 :requires '((db postgres))))
+  :wires '(((self db) (api db))
+           ((self db) (worker db))
+           ((api http) (self api))))
+#+end_example
+
+Un filo va da una /sorgente/ a un /pozzo/. Da dentro, ciò che la scatola
+chiede è una sorgente e ciò che offre è un pozzo: =(self db)= porta dentro
+il database che la scatola chiede, =(self api)= porta fuori l'api.
+
+| estremo   | sorgente                          | pozzo                            |
+|-----------+-----------------------------------+----------------------------------|
+| una parte | =(parte porta)= che offre         | =(parte porta)= che chiede       |
+| il bordo  | =(self porta)= che la scatola chiede | =(self porta)= che la scatola offre |
+
+Da fuori, i pagamenti sono un'unità come le altre:
+
+#+begin_src emacs-lisp
+(cartone-interface shop-payments)
+#+end_src
+
+#+RESULTS:
+: (((api http)) (db postgres))
+
+Il worker non esce: nessuno fuori dai pagamenti saprà che c'è.
+
+* Le regole
+
+Un termine è ben cablato se:
+
+1. ogni filo va da una sorgente a un pozzo dello stesso protocollo;
+2. ogni pozzo è alimentato da un filo, uno solo; una sorgente ne alimenta
+   quanti vuole;
+3. i nomi sono una lettera minuscola, poi lettere e cifre: niente
+   trattini, perché i nomi si uniscono con un trattino nei nomi delle
+   risorse.
+
+=cartone-check= dice che cosa non va, e niente se va tutto bene:
+
+#+begin_src emacs-lisp
+(cartone-check shop-v1)
+#+end_src
+
+#+RESULTS:
+: nil
+
+Che cosa dice quando qualcosa non va è il capitolo 4.
+
+* Un sistema
+
+Il negozio mette insieme un postgres, un front web e i pagamenti:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-source shop-v1))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+(cartone-box* 'shop
+  :provides '((www http))
+  :parts (list (cartone-unit* 'pg :image "postgres:16"
+                 :provides '((sql postgres 5432)))
+               (cartone-unit* 'web :image "shop/web:1.4" :replicas 3
+                 :provides '((http http 8080))
+                 :requires '((pay http)))
+               (cartone-box* 'payments
+                 :provides '((api http))
+                 :requires '((db postgres))
+                 :parts (list (cartone-unit* 'api :image "pay/api:2.1" :replicas 2
+                                :provides '((http http 8080))
+                                :requires '((db postgres)))
+                              (cartone-unit* 'worker :image "pay/worker:2.1"
+                                :requires '((db postgres))))
+                 :wires '(((self db) (api db))
+                          ((self db) (worker db))
+                          ((api http) (self api)))))
+  :wires '(((pg sql) (payments db))
+           ((payments api) (web pay))
+           ((web http) (self www))))
+#+end_example
+
+=cartone-source= scrive un termine come lo si scrive, e lo si rilegge
+nel termine stesso (una legge, capitolo 7).
+
+Un /sistema/ è un termine che non chiede niente: solo un sistema si porta
+in un cluster. Ciò che offre va al mondo.
+
+#+begin_src emacs-lisp
+(list (cartone-closed-p shop-v1) (cartone-closed-p shop-payments))
+#+end_src
+
+#+RESULTS:
+: (t nil)
+
+Le scatole di un termine, per cammino:
+
+#+begin_src emacs-lisp
+(cartone-boxes shop-v1)
+#+end_src
+
+#+RESULTS:
+: ((shop) (shop payments))
+
+* Che cosa è, in termini di categorie
+
+Le scatole sono le operazioni di un operad, quello dei diagrammi di
+cablaggio orientati; le interfacce ne sono i tipi. Mettere una scatola al
+posto di una parte è la composizione, e una scatola senza fili fra le
+parti è il prodotto. Non serve saperlo per usarlo; serve per sapere quali
+leggi aspettarsi, e il capitolo 2 ne prova una.

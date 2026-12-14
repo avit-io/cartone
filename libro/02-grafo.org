@@ -1,0 +1,138 @@
+#+title: Il grafo
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Una lettura
+
+Un termine ha molte letture, e ciascuna è un'algebra data a un fold:
+una funzione per l'unità, una per la scatola, che riceve le letture delle
+sue parti.
+
+#+begin_src emacs-lisp
+(cartone-fold (lambda (path _) (list (cartone-path-text path)))
+              (lambda (_ _ parts) (seq-mapcat #'cdr parts))
+              shop-v1)
+#+end_src
+
+#+RESULTS:
+: ("shop/pg" "shop/web" "shop/payments/api" "shop/payments/worker")
+
+Questa dice le unità, per cammino. La prima lettura vera è il /grafo/.
+
+* Il grafo del negozio
+
+Il grafo è piatto: i nodi sono le unità, gli archi vanno dalla porta di
+chi offre alla porta di chi chiede, e le scatole restano come confini.
+
+#+begin_src emacs-lisp :results output vector
+(pcase-let ((`(graph ,nodes ,edges ,boundaries) (cartone-graph shop-v1)))
+  (dolist (x (append nodes edges boundaries)) (princ (format "%S\n" x))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+(node (shop pg) "postgres:16" 1 ((sql postgres 5432)) nil)
+(node (shop web) "shop/web:1.4" 3 ((http http 8080)) ((pay http)))
+(node (shop payments api) "pay/api:2.1" 2 ((http http 8080)) ((db postgres)))
+(node (shop payments worker) "pay/worker:2.1" 1 nil ((db postgres)))
+(edge ((shop pg) sql) ((shop payments api) db) postgres)
+(edge ((shop pg) sql) ((shop payments worker) db) postgres)
+(edge ((shop payments api) http) ((shop web) pay) http)
+(edge ((shop web) http) ((world) www) http)
+(boundary (shop))
+(boundary (shop payments))
+#+end_example
+
+Il filo =((pg sql) (payments db))= attraversa il bordo dei pagamenti e si
+apre in due archi, uno per l'api e uno per il worker. Il filo
+=((web http) (self www))= va al mondo, il cammino =(world)=.
+
+Per arrivarci, ogni termine dice al fold, oltre ai suoi nodi, come
+incontra chi lo tiene: da dove viene ogni porta che offre (un nodo, o una
+porta che chiede e passa dritta fuori) e chi, dentro, consuma ogni porta
+che chiede. Una scatola compone i suoi fili seguendo queste risposte fino
+a un nodo: è la composizione dei fili attraverso i bordi.
+
+* Solo un sistema ha un grafo
+
+I pagamenti da soli chiedono un database. Il grafo non si fa, e dice
+perché, e chi ne ha bisogno:
+
+#+begin_src emacs-lisp :results output vector
+(condition-case err (cartone-graph shop-payments)
+  (cartone-wrong (princ (cartone-report (cadr err)))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- a system that still requires ------------------------------- payments
+
+payments is lowered as a system, and it requires db (postgres). Outside
+a system there is no one to feed it.
+
+Inside, it is needed by:
+
+    db           payments/api, port db
+    db           payments/worker, port db
+
+Put the system in a box with a part that provides it, and a wire between
+them.
+#+end_example
+
+* Il diagramma
+
+Un'altra lettura del grafo è un diagramma di Mermaid, per chi guarda:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-mermaid (cartone-graph shop-v1)))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+flowchart LR
+  world((world))
+  subgraph shop["shop"]
+    shop_pg["pg<br/><small>postgres:16</small>"]
+    shop_web["web<br/><small>shop/web:1.4</small>"]
+    subgraph shop_payments["payments"]
+      shop_payments_api["api<br/><small>pay/api:2.1</small>"]
+      shop_payments_worker["worker<br/><small>pay/worker:2.1</small>"]
+    end
+  end
+  shop_pg -- "sql → db · postgres" --> shop_payments_api
+  shop_pg -- "sql → db · postgres" --> shop_payments_worker
+  shop_payments_api -- "http → pay · http" --> shop_web
+  shop_web -- "http → www · http" --> world
+#+end_example
+
+* L'associatività
+
+Aprire una scatola mette le sue parti nella scatola che la contiene, con
+i fili ricollegati. Le parti dei pagamenti diventano =paymentsapi= e
+=paymentsworker=:
+
+#+begin_src emacs-lisp :results output vector
+(dolist (wire (nth 5 (cartone-inline shop-v1 'payments))) (princ (format "%S\n" wire)))
+#+end_src
+
+#+RESULTS:
+: ((web http) (self www))
+: ((pg sql) (paymentsapi db))
+: ((pg sql) (paymentsworker db))
+: ((paymentsapi http) (web pay))
+
+Il grafo non cambia: stessi nodi, stessi archi, letti per nome piatto.
+
+#+begin_src emacs-lisp
+(cl-flet ((flat (term)
+            (seq-sort #'string<
+                      (seq-map (pcase-lambda (`(edge (,p ,q) (,c ,r) ,_))
+                                 (format "%s.%s -> %s.%s" (cartone-flat p) q (cartone-flat c) r))
+                               (nth 2 (cartone-graph term))))))
+  (equal (flat shop-v1) (flat (cartone-inline shop-v1 'payments))))
+#+end_src
+
+#+RESULTS:
+: t
+
+Per il negozio lo si vede; per cento sistemi a caso lo prova la legge
+=cartone-law-associative= (capitolo 7).

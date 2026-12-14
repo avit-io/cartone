@@ -1,0 +1,317 @@
+#+title: Gli errori
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Perché qui
+
+Kubernetes dice che cosa non va nelle parole delle risorse: un tipo, un
+nome, un campo come =spec.template.spec.containers[0].image=. Helm lo dice
+nelle parole dei template, una riga di YAML fatta da un altro file. Chi ha
+scritto deve tornare indietro da lì a ciò che ha scritto.
+
+Qui il termine è ciò che si è scritto, e ogni cosa che va storta si dice
+nelle sue parole. Un problema è un valore, e il suo testo è una lettura
+di quel valore: i test guardano i valori, una persona legge i testi.
+
+* Quattro regole
+
+1. *Dice dove*: il cammino della scatola, il filo o la porta.
+2. *Dice che cosa ha trovato e che cosa si aspettava*, e che cosa c'è
+   invece.
+3. *Una causa, un problema.* Un filo con un nome sbagliato è un problema
+   solo: la porta che voleva alimentare non è anche «non alimentata».
+4. *Quando il rimedio è uno, lo dà*, come valore, e =cartone-mend= lo
+   applica. Un nome vicino a quello scritto, e solo a quella distanza, è
+   preso per un errore di battitura.
+
+* Un nome sbagliato
+
+Un filo che nomina una parte che non c'è:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-mend shop-v1 '(replace (shop) ((pg sql) (payments db)) ((pgg sql) (payments db)))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- no such part --------------------------------------------------- shop
+
+In shop, this wire names a part that is not there:
+
+    ((pgg sql) (payments db))
+
+shop has no part pgg. Its parts are pg, web and payments.
+
+Did you mean pg?
+
+Mended, the wire is:
+
+    ((pg sql) (payments db))
+#+end_example
+
+Il problema è un valore, con il suo rimedio:
+
+#+begin_src emacs-lisp :results output vector
+(let ((problem (car (cartone-check
+                     (cartone-mend shop-v1 '(replace (shop) ((pg sql) (payments db)) ((pgg sql) (payments db))))))))
+  (princ (format "%S\n" (car problem)))
+  (cl-loop for (key value) on (cdr problem) by #'cddr
+           do (princ (format "  %s %S\n" key value))))
+#+end_src
+
+#+RESULTS:
+: no-part
+:   :at (shop)
+:   :wire ((pgg sql) (payments db))
+:   :end (pgg sql)
+:   :name pgg
+:   :names (pg web payments)
+:   :guess pg
+:   :fix (replace (shop) ((pgg sql) (payments db)) ((pg sql) (payments db)))
+
+E il rimedio, applicato, ridà il negozio:
+
+#+begin_src emacs-lisp
+(let* ((broken (cartone-mend shop-v1 '(replace (shop) ((pg sql) (payments db)) ((pgg sql) (payments db)))))
+       (fix (cartone-problem-get (car (cartone-check broken)) :fix)))
+  (equal (cartone-mend broken fix) shop-v1))
+#+end_src
+
+#+RESULTS:
+: t
+
+Una porta che non c'è dice le porte che ci sono, con il loro ruolo:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-mend shop-v1 '(replace (shop) ((payments api) (web pay)) ((payments api) (web pya)))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- no such port --------------------------------------------------- shop
+
+In shop, this wire names a port that is not there:
+
+    ((payments api) (web pya))
+
+web has no port pya. As a sink it has pay (http).
+
+Did you mean pay?
+
+Mended, the wire is:
+
+    ((payments api) (web pay))
+#+end_example
+
+* Un filo al contrario
+
+Un filo va da chi offre a chi chiede. Scritto al contrario, è un problema
+solo, non due porte usate male:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-mend shop-v1 '(replace (shop) ((pg sql) (payments db)) ((payments db) (pg sql)))))))
+#+end_src
+
+#+RESULTS:
+: -- a wire the wrong way round ------------------------------------- shop
+: 
+: In shop, this wire goes from what is required to what is provided:
+: 
+:     ((payments db) (pg sql))
+: 
+: A wire goes from the source to the sink. Turned round, it is:
+: 
+:     ((pg sql) (payments db))
+
+* Due protocolli
+
+Il web offre http, e i pagamenti chiedono postgres:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-mend shop-v1 '(replace (shop) ((pg sql) (payments db)) ((web http) (payments db)))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- two protocols on one wire -------------------------------------- shop
+
+In shop, this wire joins two protocols:
+
+    ((web http) (payments db))
+
+(web http) provides http, and (payments db) requires postgres. A wire
+joins ports that speak one protocol.
+
+What provides postgres in shop:
+
+    (pg sql)
+
+Mended, the wire is:
+
+    ((pg sql) (payments db))
+#+end_example
+
+* Una porta che nessuno alimenta
+
+Tolto il filo che porta il database al worker, dentro i pagamenti:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-update-box shop-v1 '(shop payments)
+                             (lambda (box) (append (butlast box)
+                                                   (list (remove '((self db) (worker db)) (nth 5 box)))))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- a port no wire feeds ---------------------------------- shop/payments
+
+In shop/payments, nothing feeds db, which worker requires
+(postgres). Each port that is required is fed by one wire.
+
+What provides postgres in shop/payments:
+
+    (self db)
+
+The wire would be:
+
+    ((self db) (worker db))
+#+end_example
+
+Senza nessuno che offra postgres lì dentro, dice come farlo arrivare da
+fuori:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-box* 'payments
+                       :parts (list (cartone-unit* 'worker :image "pay/worker:2.1"
+                                                   :requires '((db postgres))))))))
+#+end_src
+
+#+RESULTS:
+: -- a port no wire feeds --------------------------------------- payments
+: 
+: In payments, nothing feeds db, which worker requires (postgres). Each
+: port that is required is fed by one wire.
+: 
+: Nothing in payments provides postgres. Add a part that does, or let
+: payments require it: (db postgres) in its :requires, and the wire ((self
+: db) (worker db)).
+
+* Una porta alimentata due volte
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-mend shop-v2 '(add (shop) ((pg sql) (payments db)))))))
+#+end_src
+
+#+RESULTS:
+: -- a port fed twice ----------------------------------------------- shop
+: 
+: In shop, (payments db) is fed by 2 wires:
+: 
+:     ((pgpay sql) (payments db))
+:     ((pg sql) (payments db))
+: 
+: A port that is required has one source. Which one is meant?
+
+Qui il rimedio non è uno: quale dei due database è quello giusto lo sa
+solo chi scrive.
+
+* Nomi e protocolli
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-box* 'shop
+                       :parts (list (cartone-unit* 'pay-api :image "pay/api:2.1"
+                                                   :provides '((http htttp 8080))))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- not a name --------------------------------------------- shop/pay-api
+
+The unit pay-api, in shop, has a name that cannot be joined into the
+names of Kubernetes.
+
+A name is a lowercase letter, then letters and digits. Names are joined
+with hyphens into the names of resources (shop-payments, api-db): a
+hyphen inside one would make two different paths one name, and a capital
+is refused by Kubernetes.
+
+As a name it would be payapi.
+
+
+-- no such protocol --------------------------------------- shop/pay-api
+
+The port http of shop/pay-api speaks htttp, which is not a protocol. The
+protocols are http, postgres and redis.
+
+Did you mean http?
+#+end_example
+
+Un'immagine con uno spazio, e repliche che non sono un numero:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report
+        (cartone-check
+         (cartone-box* 'shop
+                       :parts (list (cartone-unit* 'api :image "pay/api: 2.1" :replicas -1))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- not an image ----------------------------------------------- shop/api
+
+The unit shop/api has "pay/api: 2.1" as its image.
+
+An image is a string without spaces, as a registry names it:
+postgres:16, registry.example/pay/api:2.1.
+
+
+-- not a number of replicas ----------------------------------- shop/api
+
+The unit shop/api has -1 replicas. Replicas are 0 or more: 0 keeps the
+unit, with no pod.
+#+end_example
+
+* Una nota
+
+Una nota non ferma niente: dice qualcosa che vale la pena sapere. Nel
+negozio della seconda versione il vecchio postgres non serve più a
+nessuno:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-report (cartone-notes shop-v2)))
+#+end_src
+
+#+RESULTS:
+: -- a port that feeds nothing -------------------------------------- shop
+: 
+: In shop, (pg sql) provides postgres, and no wire takes it.
+: 
+: It is lowered all the same. If no one needs it, it can go.
+
+* Che cosa promettono i test
+
+Le regole sono leggi, provate su cento sistemi rotti a caso in un modo
+solo (un nome sbagliato, un filo tolto, rovesciato, doppio, un protocollo
+cambiato):
+
+- un sistema rotto in un modo ha un problema solo, del tipo giusto;
+- dove c'è un rimedio, il sistema rimediato è ben cablato, e un nome
+  sbagliato o un filo rovesciato tornano a ciò che erano;
+- ogni problema si dice, con un titolo e il suo posto.
+
+Gli errori che arrivano dal cluster sono il capitolo 6.

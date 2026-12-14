@@ -1,0 +1,69 @@
+#+title: Dal cartone al muro
+#+subtitle: Sistemi per cablaggio, e Kubernetes come spolvero
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+Il cartone è il disegno a grandezza naturale di un affresco. Per portarlo
+sul muro lo si buca lungo le linee e ci si batte sopra un sacchetto di
+polvere di carbone: è lo /spolvero/. Sull'intonaco restano puntini, e il
+pittore li unisce.
+
+Qui il disegno è un sistema: parti con porte, e fili fra le porte. I
+puntini sono le risorse di Kubernetes, e chi li unisce sono i suoi
+controller. Le risorse non si scrivono: sono ciò in cui il sistema si
+abbassa, un linguaggio intermedio.
+
+Cartone è scritto in Emacs Lisp sopra [[https://github.com/avit-io/sinopia][Sinopia]], da cui prende le somme
+e le leggi.
+
+* Un'idea sola
+
+#+begin_quote
+Un sistema è un diagramma di cablaggio. Tutto il resto, le risorse, il
+piano, ciò che il cluster risponde, è una sua lettura, e si dice nelle sue
+parole.
+#+end_quote
+
+Ne discendono tre cose.
+
+1. *Metà delle risorse sono fili.* Un Service, una NetworkPolicy, la
+   ConfigMap che dice a chi chiede dove sta chi offre: nascono dai fili e
+   dai bordi, non dai carichi. Chi può parlare con chi non si configura:
+   è il cablaggio.
+2. *Ciò che non va si dice nel termine.* Kubernetes dice che cosa non va
+   nelle parole delle risorse, Helm in quelle dei template. Qui si dice
+   nelle parole di ciò che si è scritto: quale scatola, quale filo, che
+   cosa c'era invece, e il rimedio quando è uno solo. Anche quando a
+   parlare è il cluster.
+3. *L'uscita è un piano, non un manifest.* Da un sistema all'altro si
+   passa per strati fissi, e il piano dice anche ciò che un manifest non
+   sa dire: chi riavviare perché un suo filo è cambiato.
+
+* Come leggerlo
+
+Con Emacs aperto. Sotto ogni esempio c'è ciò che Emacs ha risposto
+(=#+RESULTS:=); non l'ha scritto nessuno a mano, e un test controlla che
+sia ancora vero. Con =C-c C-c= dentro un esempio lo valuti tu. Gli esempi
+non toccano nessun cluster: un cluster si legge e si scrive con dei
+valori, e le leggi lo provano.
+
+* I capitoli
+
+1. [[file:01-cablaggio.org][Il cablaggio]]: porte, unità, scatole e fili.
+2. [[file:02-grafo.org][Il grafo]]: la prima lettura, e l'associatività.
+3. [[file:03-spolvero.org][Lo spolvero]]: dal grafo alle risorse, per strati.
+4. [[file:04-errori.org][Gli errori]]: ciò che non va, detto nel termine, con il rimedio.
+5. [[file:05-piano.org][Il piano]]: da un sistema a un altro, nel tempo.
+6. [[file:06-cluster.org][Il cluster]]: ciò che risponde, riportato al termine.
+7. [[file:07-leggi.org][Le leggi]]: che cosa i test promettono.
+
+* La guida
+
+[[file:guida.org][La guida]] non è un capitolo e non ha numero. I capitoli dicono perché;
+la guida dice che cosa scrivere, caso per caso.
+
+* Che cosa non è
+
+Non è un controller: non gira nel cluster, e non riconcilia. Non è un
+gestore di pacchetti: non c'è un registro di sistemi. E non copre tutto
+Kubernetes: un'unità è un Deployment, e ciò che non è un Deployment
+(dati, segreti, risorse d'altri) è ancora fuori, come dice il [[file:../docs/design.org][disegno]].

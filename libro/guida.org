@@ -1,0 +1,64 @@
+#+title: La guida
+#+subtitle: Che cosa scrivere, caso per caso
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+I capitoli dicono perché; qui si dice che cosa scrivere. Ogni caso
+rimanda al capitolo che lo spiega.
+
+* Un servizio che chiede un database
+
+Un'unità con la porta che chiede, e nella scatola il filo da chi lo offre
+(capitolo 1):
+
+#+begin_src emacs-lisp :eval no
+(cartone-box* 'shop
+  :parts (list (cartone-unit* 'pg  :image "postgres:16" :provides '((sql postgres 5432)))
+               (cartone-unit* 'api :image "shop/api:1"  :requires '((db postgres))))
+  :wires '(((pg sql) (api db))))
+#+end_src
+
+L'api legge =DB_HOST= e =DB_PORT= dal suo ambiente (capitolo 3).
+
+* Lo stesso database a due
+
+Una sorgente alimenta quanti fili vuole: due fili dalla stessa porta.
+
+* Nascondere
+
+Una scatola. Ciò che non esce con un filo verso =(self PORTA)= non è
+raggiungibile da fuori, e le NetworkPolicy lo garantiscono (capitolo 6).
+
+* Chiedere da fuori
+
+La scatola chiede, =:requires '((db postgres))=, e porta dentro con
+=((self db) (api db))=. Chi la usa le darà il database (capitolo 1).
+
+* Passare dritto
+
+Una scatola può offrire ciò che chiede: =((self db) (self db2))=, con
+=db2= tra ciò che offre. Il grafo attraversa il passaggio (capitolo 2).
+
+* Esporre al mondo
+
+Ciò che il sistema, la scatola in cima, offre va al mondo: un Ingress e
+la NetworkPolicy che fa entrare dal namespace =ingress= (capitolo 3).
+
+* Sapere che cosa non va
+
+=cartone-check= per il cablaggio, =cartone-graph= per un sistema chiuso,
+=cartone-spolvero= per i limiti di Kubernetes; ognuno segnala
+=cartone-wrong= con i problemi, che =cartone-report= dice (capitolo 4).
+Ciò che dice il cluster passa per =cartone-explain= (capitolo 6).
+
+#+begin_src emacs-lisp :eval no
+(condition-case err (cartone-spolvero (cartone-graph system))
+  (cartone-wrong (princ (cartone-report (cadr err)))))
+#+end_src
+
+* Cambiare il sistema
+
+Si cambia il termine, e si legge il piano prima di farlo (capitolo 5):
+
+#+begin_src emacs-lisp :eval no
+(cartone-plan (cartone-graph old) (cartone-graph new))
+#+end_src

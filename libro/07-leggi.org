@@ -1,0 +1,76 @@
+#+title: Le leggi
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Come sono provate
+
+Le leggi sono test di ERT fatti con =sinopia-law=: ciascuna prova cento
+casi generati. Il generatore fa sistemi già ben cablati: parti annidate,
+porte che passano dritte fuori, fili che attraversano i bordi. Un secondo
+generatore rompe ciascuno in un modo solo.
+
+#+begin_src emacs-lisp :results output vector
+(require 'cartone-test (expand-file-name "../test/cartone-test.el"))
+(dolist (law (append cartone-laws cartone-problem-laws))
+  (princ (format "%-34s %s\n" (sinopia-law-name law) (sinopia-law-doc law))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+cartone-law-wired                  The systems that are generated are well wired, and closed.
+cartone-law-source                 A term written as source and read back is the term.
+cartone-law-associative            Opening a box changes no node and no edge: the wiring is associative.
+cartone-law-names                  No two resources have one name: names made by parts do not collide.
+cartone-law-reach                  Who may talk to whom, by the NetworkPolicies, is who is wired to whom.
+cartone-law-lift                   The graph is read back from its resources.
+cartone-law-plan                   The plan from one graph to another brings the resources of the first to those of the second.
+cartone-law-plan-still             From a graph to itself the plan is empty.
+cartone-law-one-cause              A system broken in one way has one problem, and of the kind of the breaking.
+cartone-law-mend                   Where a problem has a mend, the mended system is well wired; a typo or a wire turned round is mended to what it was.
+cartone-law-mended-typos           A typo, or a wire turned round, always has its mend.
+cartone-law-said-where             Every problem is said, under a title, with its place.
+cartone-law-refusal-goes-home      Whatever resource the cluster refuses, it is said as an element of the term, at a place of the term.
+cartone-law-wait-says-the-wires    A unit that waits is said with what it reads from each of its wires.
+#+end_example
+
+* Il cablaggio
+
+- =wired= controlla il generatore: ciò che fa è ben cablato e chiuso.
+- =associative= è la legge dell'operad: aprire una scatola non cambia il
+  grafo.
+- =names=: due risorse non hanno mai lo stesso nome.
+- =reach= lega due letture: le NetworkPolicy, valutate, dicono il
+  cablaggio, né più né meno. Ne segue l'incapsulamento.
+- =lift=: il grafo si rilegge dalle risorse.
+- =plan= e =plan-still=: il piano porta da un sistema all'altro, e da un
+  sistema a sé stesso non fa niente.
+
+La legge =plan= ha trovato un errore nel primo prototipo. Un filo
+ricollegato a chi offre in un altro namespace tiene la sua chiave, ma la
+sua NetworkPolicy cambia namespace: il piano applicava la nuova e
+lasciava la vecchia. Ora un elemento cambiato cancella ciò che non fa più.
+
+* Gli errori
+
+- =one-cause=: un sistema rotto in un modo ha un problema solo, del tipo
+  del modo.
+- =mend=: dove c'è un rimedio, il sistema rimediato è ben cablato; un
+  nome sbagliato o un filo rovesciato tornano a ciò che erano.
+- =mended-typos=: un nome sbagliato o un filo rovesciato hanno sempre il
+  loro rimedio.
+- =said-where=: ogni problema si dice, con un titolo e il suo posto.
+- =refusal-goes-home=: qualunque risorsa il cluster rifiuti, la si dice
+  come elemento del termine, in un posto del termine.
+- =wait-says-the-wires=: un'unità che non parte si dice con ciò che legge
+  da ciascuno dei suoi fili.
+
+* I termini
+
+Il termine è una somma di Sinopia, e ne ha le leggi: ciò che un
+costruttore fa è un termine, e scomporlo ridà gli argomenti.
+
+#+begin_src emacs-lisp
+(seq-map #'sinopia-law-name (sinopia-card-laws cartone-term))
+#+end_src
+
+#+RESULTS:
+: (cartone-term-unit-in cartone-term-unit-beta cartone-term-box-in cartone-term-box-beta cartone-term-eta cartone-term-out)

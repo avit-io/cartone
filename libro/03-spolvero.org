@@ -1,0 +1,177 @@
+#+title: Lo spolvero
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Per elementi
+
+Ogni risorsa nasce da un elemento solo del grafo, e ogni elemento sta in
+uno di quattro strati:
+
+| strato   | elemento          | risorse                                                     |
+|----------+-------------------+-------------------------------------------------------------|
+| confine  | una scatola       | un Namespace, e una NetworkPolicy che non fa entrare nessuno |
+| indirizzo | un nodo che offre | un Service, una porta per ogni porta offerta                |
+| filo     | un arco           | una ConfigMap per chi chiede, una NetworkPolicy per chi offre; verso il mondo un Ingress |
+| carico   | un nodo           | un Deployment, che legge i collegamenti delle sue porte     |
+
+Gli elementi del negozio, con le loro risorse:
+
+#+begin_src emacs-lisp :results output vector
+(pcase-dolist (`(,kind ,key ,resources) (cartone-elements (cartone-graph shop-v1)))
+  (princ (format "%-9s %-28S %s\n" kind key (mapconcat #'cartone-ref resources "  "))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+boundary  (shop)                       Namespace/shop  NetworkPolicy/shop/deny
+boundary  (shop payments)              Namespace/shop-payments  NetworkPolicy/shop-payments/deny
+address   (shop pg)                    Service/shop/pg
+address   (shop web)                   Service/shop/web
+address   (shop payments api)          Service/shop-payments/api
+edge      ((shop payments api) db)     ConfigMap/shop-payments/api-db  NetworkPolicy/shop/shop.payments.api.db
+edge      ((shop payments worker) db)  ConfigMap/shop-payments/worker-db  NetworkPolicy/shop/shop.payments.worker.db
+edge      ((shop web) pay)             ConfigMap/shop/web-pay  NetworkPolicy/shop-payments/shop.web.pay
+edge      ((world) www)                Ingress/shop/www  NetworkPolicy/shop/world.www
+workload  (shop pg)                    Deployment/shop/pg
+workload  (shop web)                   Deployment/shop/web
+workload  (shop payments api)          Deployment/shop-payments/api
+workload  (shop payments worker)       Deployment/shop-payments/worker
+#+end_example
+
+Lo strato è l'ordine in cui si applicano, qualunque sia il cablaggio: un
+filo ha bisogno dell'indirizzo di chi offre, un carico dei collegamenti
+delle sue porte. Due servizi che si chiamano a vicenda non fanno un
+ciclo: i loro indirizzi vengono prima dei fili, e i fili prima dei
+carichi.
+
+* Un carico non sa chi lo alimenta
+
+Il Deployment dell'api conosce i nomi dei suoi collegamenti, che sono le
+sue porte, e non chi li alimenta:
+
+#+begin_src emacs-lisp :results output vector
+(let ((resources (cartone-spolvero (cartone-graph shop-v1))))
+  (princ (cartone-yaml (seq-filter (lambda (r) (member (cartone-ref r)
+                                                       '("Deployment/shop-payments/api"
+                                                         "ConfigMap/shop-payments/api-db")))
+                                   resources))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-db
+  namespace: shop-payments
+  labels:
+    cartone.avit.io/provider: shop.pg
+    cartone.avit.io/provider-port: sql
+    cartone.avit.io/consumer: shop.payments.api
+    cartone.avit.io/consumer-port: db
+    cartone.avit.io/protocol: postgres
+data:
+  DB_HOST: pg.shop.svc.cluster.local
+  DB_PORT: "5432"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: shop-payments
+  labels:
+    cartone.avit.io/node: shop.payments.api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      cartone.avit.io/node: shop.payments.api
+  template:
+    metadata:
+      labels:
+        cartone.avit.io/node: shop.payments.api
+    spec:
+      containers:
+      - name: api
+        image: pay/api:2.1
+        ports:
+        - name: http
+          containerPort: 8080
+        envFrom:
+        - configMapRef:
+            name: api-db
+#+end_example
+
+Chi alimenta =db= lo dice la ConfigMap =api-db=, che nasce dal filo.
+Ricollegare =db= a un altro database cambia la ConfigMap, non il
+Deployment: è ciò che tiene lo spolvero per elementi, e il piano piccolo
+(capitolo 5).
+
+* Chi può entrare
+
+Ogni namespace non fa entrare nessuno; ogni filo apre una porta, a chi
+chiede, da chi offre:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-yaml (seq-filter (lambda (r) (equal (cartone-ref r) "NetworkPolicy/shop/shop.payments.api.db"))
+                                 (cartone-spolvero (cartone-graph shop-v1)))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shop.payments.api.db
+  namespace: shop
+  labels:
+    cartone.avit.io/provider: shop.pg
+    cartone.avit.io/provider-port: sql
+    cartone.avit.io/consumer: shop.payments.api
+    cartone.avit.io/consumer-port: db
+    cartone.avit.io/protocol: postgres
+spec:
+  podSelector:
+    matchLabels:
+      cartone.avit.io/node: shop.pg
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: shop-payments
+      podSelector:
+        matchLabels:
+          cartone.avit.io/node: shop.payments.api
+    ports:
+    - port: sql
+#+end_example
+
+* I nomi
+
+I nomi seguono il cammino. Un namespace è il cammino della scatola unito
+da trattini (=shop-payments=); un Service e un Deployment sono la foglia
+(=api=); un collegamento è foglia e porta (=api-db=); la NetworkPolicy di
+un filo è il cammino di chi chiede, con i punti (=shop.payments.api.db=).
+Poiché i nomi non hanno trattini, ogni giunzione è iniettiva: due cammini
+diversi non danno mai lo stesso nome, e la legge =cartone-law-names= lo
+prova.
+
+* I limiti di Kubernetes
+
+Kubernetes ha limiti che il termine non ha: un namespace o un'etichetta
+ha al più 63 caratteri, il nome di una porta 15. Lo spolvero li controlla
+prima di dare le risorse, e lo dice nelle parole del termine:
+
+#+begin_src emacs-lisp :results output vector
+(condition-case err
+    (cartone-spolvero
+     (cartone-graph
+      (cartone-box* 'shop
+                    :parts (list (cartone-unit* 'api :image "shop/api:1"
+                                                :provides '((administration http 9000))))
+                    :provides '((admin http))
+                    :wires '(((api administration) (self admin))))))
+  (cartone-wrong (princ (cartone-report (cadr err)))))
+#+end_src
+
+#+RESULTS:

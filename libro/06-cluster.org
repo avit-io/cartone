@@ -1,0 +1,212 @@
+#+title: Il cluster
+#+property: header-args:emacs-lisp :results value verbatim :lexical yes
+
+* Rileggere il grafo
+
+Il grafo si rilegge dalle risorse, dai campi che Kubernetes stesso usa:
+l'immagine e le copie dal Deployment, i protocolli da =appProtocol= del
+Service, le porte chieste da =envFrom=, gli archi dalle etichette delle
+ConfigMap e degli Ingress, i confini dai Namespace.
+
+#+begin_src emacs-lisp
+(let ((graph (cartone-graph shop-v1)))
+  (equal (cartone-graph-canonical (cartone-lift (cartone-spolvero graph)))
+         (cartone-graph-canonical graph)))
+#+end_src
+
+#+RESULTS:
+: t
+
+Su un cluster vero anche altri scrivono: un HPA cambia le copie, un
+operatore aggiunge un sidecar. La legge giusta lì è quella di una lente,
+con ciò che non è nostro come complemento; il [[file:../docs/design.org][disegno]] dice come.
+
+* Chi può parlare con chi
+
+Le NetworkPolicy generate si leggono con le regole di Kubernetes: ogni
+namespace nega, un pod entra se una policy del suo namespace lo sceglie e
+sceglie l'altro pod e il suo namespace, su quella porta.
+
+#+begin_src emacs-lisp :results output vector
+(pcase-dolist (`(,from ,to ,port) (cartone-reach (cartone-spolvero (cartone-graph shop-v1))))
+  (princ (format "%-22s può raggiungere %s, porta %s\n" from to port)))
+#+end_src
+
+#+RESULTS:
+: shop.payments.api      può raggiungere shop.pg, porta sql
+: shop.payments.worker   può raggiungere shop.pg, porta sql
+: shop.web               può raggiungere shop.payments.api, porta http
+
+È esattamente il cablaggio. Il worker non compare a destra: nessuno lo
+raggiunge. Solo il web raggiunge i pagamenti.
+
+* Quando il cluster rifiuta
+
+Il cluster rifiuta nelle parole delle risorse: un nome, un campo. Ma ogni
+risorsa nasce da un elemento solo del grafo, e quindi si sa da dove
+viene. =cartone-explain= prende ciò che il cluster ha detto e lo riporta
+al termine:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-text
+        (cartone-explain
+         (cartone-graph shop-v1)
+         '(refused "Deployment/shop-payments/api"
+                   ((reason . "Forbidden")
+                    (message . "admission webhook \"registries.policy.example\" denied the request: spec.template.spec.containers[0].image: image is not from registry.example")
+                    (details (causes . [((field . "spec.template.spec.containers[0].image")
+                                         (message . "image is not from registry.example"))])))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- the cluster refused a resource -------------------- shop/payments/api
+
+Kubernetes refused Deployment/shop-payments/api, which is the workload
+of the unit shop/payments/api: Forbidden.
+
+The cluster does not let this be done: a policy of the cluster (an
+admission webhook, a quota), a namespace being deleted, or rights (RBAC)
+that are missing.
+
+In the words of the term:
+
+    the image of the unit, "pay/api:2.1": image is not from registry.example
+
+As Kubernetes said it:
+
+    admission webhook "registries.policy.example" denied the request: spec.template.spec.containers[0].image: image is not from registry.example
+#+end_example
+
+Il campo =spec.template.spec.containers[0].image= è diventato l'immagine
+dell'unità, con il suo valore: è lì che va cambiata. Quando la risposta
+non porta i campi, resta l'elemento, che è già il posto giusto:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-text
+        (cartone-explain
+         (cartone-graph shop-v1)
+         '(refused "Deployment/shop/pg"
+                   ((reason . "Forbidden")
+                    (message . "deployments.apps \"pg\" is forbidden: exceeded quota: shop-quota, requested: count/deployments.apps=1, used: count/deployments.apps=3, limited: count/deployments.apps=3"))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- the cluster refused a resource ------------------------------ shop/pg
+
+Kubernetes refused Deployment/shop/pg, which is the workload of the unit
+shop/pg: Forbidden.
+
+The cluster does not let this be done: a policy of the cluster (an
+admission webhook, a quota), a namespace being deleted, or rights (RBAC)
+that are missing.
+
+As Kubernetes said it:
+
+    deployments.apps "pg" is forbidden: exceeded quota: shop-quota, requested: count/deployments.apps=1, used: count/deployments.apps=3, limited: count/deployments.apps=3
+#+end_example
+
+Anche quando la risorsa è un filo:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-text
+        (cartone-explain
+         (cartone-graph shop-v1)
+         '(refused "ConfigMap/shop/web-pay"
+                   ((reason . "AlreadyExists")
+                    (message . "configmaps \"web-pay\" already exists"))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- the cluster refused a resource ----------------------------- shop/web
+
+Kubernetes refused ConfigMap/shop/web-pay, which is the wire from
+shop/payments/api, port http, to shop/web, port pay: AlreadyExists.
+
+A resource with this name is already there, and it is not of this
+element: another system, or someone by hand, wants the same name.
+
+As Kubernetes said it:
+
+    configmaps "web-pay" already exists
+#+end_example
+
+* Quando un'unità non parte
+
+Un pod che non parte dice un motivo su un nome con un hash. Riportato al
+termine, dice l'unità, la sua immagine, e ciò che legge dai suoi fili:
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-text
+        (cartone-explain (cartone-graph shop-v1)
+                         '(waiting "Deployment/shop-payments/api" "ImagePullBackOff"
+                                   "Back-off pulling image \"pay/api:2.1\""))))
+#+end_src
+
+#+RESULTS:
+: -- a unit that does not start ------------------------ shop/payments/api
+: 
+: The pods of Deployment/shop-payments/api, the unit shop/payments/api,
+: wait: ImagePullBackOff.
+: 
+: Kubernetes cannot pull the image of the unit, "pay/api:2.1". The image
+: is written in the unit: the name or the tag is wrong, or the registry
+: wants credentials.
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-text
+        (cartone-explain (cartone-graph shop-v1)
+                         '(waiting "Deployment/shop-payments/api" "CrashLoopBackOff"
+                                   "back-off 40s restarting failed container"))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- a unit that does not start ------------------------ shop/payments/api
+
+The pods of Deployment/shop-payments/api, the unit shop/payments/api,
+wait: CrashLoopBackOff.
+
+The container starts and exits, again and again. What it reads at the
+start, from its wires, is where to look first:
+
+    DB_HOST, DB_PORT         from shop/pg, port sql (ConfigMap shop-payments/api-db)
+
+Its log says why: kubectl logs -n shop-payments deploy/api --previous
+#+end_example
+
+Chi si ferma subito dopo l'avvio di solito non trova ciò che legge: qui
+c'è scritto che cosa legge, da quale filo e in quale ConfigMap.
+
+* Una risorsa di nessuno
+
+#+begin_src emacs-lisp :results output vector
+(princ (cartone-text
+        (cartone-explain (cartone-graph shop-v1)
+                         '(refused "Deployment/shop/legacy"
+                                   ((reason . "Forbidden") (message . "deployments.apps \"legacy\" is forbidden"))))))
+#+end_src
+
+#+RESULTS:
+: -- a resource of no element ------------------------------------ cluster
+: 
+: Deployment/shop/legacy is not made by this graph: another system made
+: it, or someone by hand.
+: 
+: Kubernetes said:
+: 
+:     deployments.apps "legacy" is forbidden
+
+* Al bordo, con Concione
+
+Cartone non parla con nessun cluster: dà valori. Chi parla è al bordo, e
+nella famiglia c'è già: [[https://github.com/avit-io/concione][Concione]] manda messaggi a repository e lega le
+risposte. Il cluster sarebbe un oggetto con i verbi =observe= (che legge,
+ed è il lift), =apply=, =restart=, =wait= e =delete=; ogni repository
+darebbe la sua unità a un commit; il file delle composizioni terrebbe le
+scatole e i fili. Ciò che il cluster risponde passerebbe per
+=cartone-explain= prima di arrivare a chi guarda.
+
+Questo non c'è ancora: è il prossimo passo.

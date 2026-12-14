@@ -1,0 +1,206 @@
+;;; cartone.el --- Systems by wiring, lowered to Kubernetes  -*- lexical-binding: t; -*-
+
+;; Package-Requires: ((emacs "30.1") (sinopia "0.1.0"))
+
+;;; Commentary:
+;; A cartone is the drawing at full size; the spolvero carries it to the wall as dots, and the
+;; painter joins them.  Here the drawing is a system, wired from parts, and the dots are the
+;; resources of Kubernetes: the controllers join them.  The resources are where a system is
+;; lowered to, not what one writes.
+;;
+;; A term is a unit, a workload with its ports, or a box: parts and the wires between them.  A
+;; port provides or requires, and speaks one protocol.  Inside a box a wire goes from a source
+;; to a sink: a source is what a part provides or what the box requires, (PART PORT) or
+;; (self PORT); a sink is what a part requires or what the box provides.  Each sink is fed by
+;; one wire; a source feeds as many as it likes.  To who uses it a box is like a unit: an
+;; interface, and nothing else is seen.  This is the operad of wiring diagrams: a box in the
+;; place of a part is its composition, and `cartone-inline' undoes one.
+;;
+;; This file is the syntax: the terms, their interfaces, the fold, and the two ways of changing
+;; a term in place, `cartone-update-box' and `cartone-inline'.  What is wrong with a term is
+;; `cartone-check'; its graph `cartone-graph'; its resources `cartone-spolvero'; the plan from
+;; one graph to another `cartone-plan'; what the cluster says back `cartone-explain'.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'seq)
+(require 'subr-x)
+(require 'sinopia-sum)
+
+;;;; Terms
+
+(defconst cartone-protocols '(http postgres redis)
+  "The protocols a port may speak.
+A binding carries HOST and PORT, and for http a URL too.")
+
+(defun cartone-unit (name image replicas provides requires)
+  "The unit NAME: a workload of IMAGE, in REPLICAS.
+PROVIDES are (PORT PROTOCOL NUMBER), REQUIRES (PORT PROTOCOL)."
+  (list 'unit name image replicas provides requires))
+
+(defun cartone-box (name provides requires parts wires)
+  "The box NAME: PARTS and the WIRES between them.
+It is seen from outside as PROVIDES and REQUIRES.
+PROVIDES and REQUIRES are (PORT PROTOCOL); a wire is (SOURCE SINK)."
+  (list 'box name provides requires parts wires))
+
+(defconst cartone-term
+  (sinopia-data 'cartone-term
+                '((unit name image replicas provides requires)
+                  (box name provides requires parts wires))
+                (list #'cartone-unit #'cartone-box))
+  "The card of the terms: a unit or a box.")
+
+(cl-defun cartone-unit* (name &key image (replicas 1) provides requires)
+  "The unit NAME, with words: :image, :replicas, :provides, :requires."
+  (cartone-unit name image replicas provides requires))
+
+(cl-defun cartone-box* (name &key provides requires parts wires)
+  "The box NAME, with words: :provides, :requires, :parts, :wires."
+  (cartone-box name provides requires parts wires))
+
+(defun cartone-name (term)
+  "The name of TERM."
+  (nth 1 term))
+
+(defun cartone-interface (term)
+  "The interface of TERM: (PROVIDES . REQUIRES).
+Each is a list of (PORT PROTOCOL)."
+  (pcase term
+    (`(unit ,_ ,_ ,_ ,provides ,requires)
+     (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides)
+           requires))
+    (`(box ,_ ,provides ,requires ,_ ,_) (cons provides requires))))
+
+(defun cartone-closed-p (term)
+  "Whether TERM requires nothing: it is a system, and it can be lowered."
+  (null (cdr (cartone-interface term))))
+
+(defun cartone-part (box name)
+  "The part NAME of BOX, or nil."
+  (seq-find (lambda (part) (eq (cartone-name part) name)) (nth 4 box)))
+
+(defun cartone-path-text (path)
+  "PATH as it is written to a person: shop/payments."
+  (mapconcat #'symbol-name path "/"))
+
+;;;; The fold
+
+(defun cartone-fold (unit box term &optional path)
+  "TERM read by the algebra of UNIT and BOX, below PATH.
+UNIT takes the path of a unit and the unit; BOX the path of a box, the box,
+and the reading of each part, as an alist from its name."
+  (let ((path (append path (list (cartone-name term)))))
+    (pcase term
+      (`(unit . ,_) (funcall unit path term))
+      (`(box ,_ ,_ ,_ ,parts ,_)
+       (funcall box path term
+                (seq-map (lambda (part) (cons (cartone-name part) (cartone-fold unit box part path)))
+                         parts))))))
+
+(defun cartone-boxes (term)
+  "The paths of the boxes of TERM, outer first."
+  (cartone-fold (lambda (_ _) nil)
+                (lambda (path _ readings) (cons path (seq-mapcat #'cdr readings)))
+                term))
+
+;;;; Changing a term in place
+
+(defun cartone-box-at (term path)
+  "The box of TERM at PATH, which starts with the name of TERM; or nil."
+  (cond ((equal path (list (cartone-name term))) term)
+        ((and (eq (car term) 'box) (eq (car path) (cartone-name term)))
+         (let ((part (cartone-part term (cadr path))))
+           (and part (cartone-box-at part (cdr path)))))))
+
+(defun cartone-update-box (term path function)
+  "TERM with the box at PATH replaced by FUNCTION of it.
+PATH starts with the name of TERM."
+  (cond ((equal path (list (cartone-name term))) (funcall function term))
+        ((and (eq (car term) 'box) (eq (car path) (cartone-name term)))
+         (pcase-let ((`(box ,name ,provides ,requires ,parts ,wires) term))
+           (cartone-box name provides requires
+                        (seq-map (lambda (part)
+                                   (if (eq (cartone-name part) (cadr path))
+                                       (cartone-update-box part (cdr path) function)
+                                     part))
+                                 parts)
+                        wires)))
+        (t term)))
+
+(defun cartone-inline (term name)
+  "The box TERM with its part NAME, a box, opened.
+Its parts become parts of TERM.
+A part X of NAME is called NAMEX.  The graph is the same, with the paths
+read flat (`cartone-flat'): the wiring is associative."
+  (pcase-let* ((`(box ,outer ,provides ,requires ,parts ,wires) term)
+               (`(box ,_ ,_ ,_ ,inner-parts ,inner-wires) (cartone-part term name))
+               (rename (lambda (end)
+                         (pcase end
+                           (`(self ,_) end)
+                           (`(,part ,port) (list (intern (format "%s%s" name part)) port))))))
+    (cl-labels ((outside-source (port)
+                  (car (seq-find (lambda (wire) (equal (cadr wire) (list name port))) wires)))
+                (outside-sinks (port)
+                  (seq-keep (pcase-lambda (`(,from ,to)) (and (equal from (list name port)) to))
+                            wires)))
+      (cartone-box
+       outer provides requires
+       (append (seq-remove (lambda (p) (eq (cartone-name p) name)) parts)
+               (seq-map (lambda (p) (append (list (car p) (intern (format "%s%s" name (cartone-name p))))
+                                            (cddr p)))
+                        inner-parts))
+       (append
+        (seq-remove (lambda (wire) (or (eq (car (car wire)) name) (eq (car (cadr wire)) name))) wires)
+        (seq-mapcat
+         (pcase-lambda (`(,from ,to))
+           (let ((sources (pcase from
+                            (`(self ,port) (list (outside-source port)))
+                            (_ (list (funcall rename from)))))
+                 (sinks (pcase to
+                          (`(self ,port) (outside-sinks port))
+                          (_ (list (funcall rename to))))))
+             (seq-mapcat (lambda (source) (seq-map (lambda (sink) (list source sink)) sinks))
+                         sources)))
+         inner-wires))))))
+
+(defun cartone-flat (path)
+  "PATH below the system, as one name, as `cartone-inline' names the parts.
+\(shop payments api) is paymentsapi."
+  (if (equal path '(world)) "world" (mapconcat #'symbol-name (cdr path) "")))
+
+;;;; The term as it is written
+
+(defun cartone-source (term &optional indent)
+  "TERM as it is written, with the words of `cartone-unit*' and `cartone-box*'.
+INDENT is the column it starts at, for the lines after the first."
+  (let* ((indent (or indent 0))
+         (pad (make-string (+ indent 2) ?\s))
+         (quoted (lambda (value) (concat "'" (prin1-to-string value)))))
+    (pcase term
+      (`(unit ,name ,image ,replicas ,provides ,requires)
+       (concat (format "(cartone-unit* '%s :image %S" name image)
+               (if (eql replicas 1) "" (format " :replicas %s" replicas))
+               (if provides (format "\n%s:provides %s" pad (funcall quoted provides)) "")
+               (if requires (format "\n%s:requires %s" pad (funcall quoted requires)) "")
+               ")"))
+      (`(box ,name ,provides ,requires ,parts ,wires)
+       (let ((list-pad (make-string (+ indent 15) ?\s))
+             (wire-pad (make-string (+ indent 11) ?\s)))
+         (concat (format "(cartone-box* '%s" name)
+                 (if provides (format "\n%s:provides %s" pad (funcall quoted provides)) "")
+                 (if requires (format "\n%s:requires %s" pad (funcall quoted requires)) "")
+                 (if parts
+                     (format "\n%s:parts (list %s)" pad
+                             (mapconcat (lambda (part) (cartone-source part (+ indent 15)))
+                                        parts (concat "\n" list-pad)))
+                   "")
+                 (if wires
+                     (format "\n%s:wires '(%s)" pad
+                             (mapconcat #'prin1-to-string wires (concat "\n" wire-pad)))
+                   "")
+                 ")"))))))
+
+(provide 'cartone)
+;;; cartone.el ends here
