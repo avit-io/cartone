@@ -65,7 +65,6 @@ un worker sullo stesso database, che i pagamenti chiedono e non hanno:
            ((self db) (worker db))
            ((api http) (self api))))
 #+end_example
-
 Un filo va da una /sorgente/ a un /pozzo/. Da dentro, ciò che la scatola
 chiede è una sorgente e ciò che offre è un pozzo: =(self db)= porta dentro
 il database che la scatola chiede, =(self api)= porta fuori l'api.
@@ -140,7 +139,6 @@ Il negozio mette insieme un postgres, un front web e i pagamenti:
            ((payments api) (web pay))
            ((web http) (self www))))
 #+end_example
-
 =cartone-source= scrive un termine come lo si scrive, e lo si rilegge
 nel termine stesso (una legge, capitolo 7).
 

@@ -49,7 +49,6 @@ Mended, the wire is:
 
     ((pg sql) (payments db))
 #+end_example
-
 Il problema è un valore, con il suo rimedio:
 
 #+begin_src emacs-lisp :results output vector
@@ -61,15 +60,16 @@ Il problema è un valore, con il suo rimedio:
 #+end_src
 
 #+RESULTS:
-: no-part
-:   :at (shop)
-:   :wire ((pgg sql) (payments db))
-:   :end (pgg sql)
-:   :name pgg
-:   :names (pg web payments)
-:   :guess pg
-:   :fix (replace (shop) ((pgg sql) (payments db)) ((pg sql) (payments db)))
-
+#+begin_example
+no-part
+  :at (shop)
+  :wire ((pgg sql) (payments db))
+  :end (pgg sql)
+  :name pgg
+  :names (pg web payments)
+  :guess pg
+  :fix (replace (shop) ((pgg sql) (payments db)) ((pg sql) (payments db)))
+#+end_example
 E il rimedio, applicato, ridà il negozio:
 
 #+begin_src emacs-lisp
@@ -105,7 +105,6 @@ Mended, the wire is:
 
     ((payments api) (web pay))
 #+end_example
-
 * Un filo al contrario
 
 Un filo va da chi offre a chi chiede. Scritto al contrario, è un problema
@@ -118,16 +117,17 @@ solo, non due porte usate male:
 #+end_src
 
 #+RESULTS:
-: -- a wire the wrong way round ------------------------------------- shop
-: 
-: In shop, this wire goes from what is required to what is provided:
-: 
-:     ((payments db) (pg sql))
-: 
-: A wire goes from the source to the sink. Turned round, it is:
-: 
-:     ((pg sql) (payments db))
+#+begin_example
+-- a wire the wrong way round ------------------------------------- shop
 
+In shop, this wire goes from what is required to what is provided:
+
+    ((payments db) (pg sql))
+
+A wire goes from the source to the sink. Turned round, it is:
+
+    ((pg sql) (payments db))
+#+end_example
 * Due protocolli
 
 Il web offre http, e i pagamenti chiedono postgres:
@@ -157,7 +157,6 @@ Mended, the wire is:
 
     ((pg sql) (payments db))
 #+end_example
-
 * Una porta che nessuno alimenta
 
 Tolto il filo che porta il database al worker, dentro i pagamenti:
@@ -185,7 +184,6 @@ The wire would be:
 
     ((self db) (worker db))
 #+end_example
-
 Senza nessuno che offra postgres lì dentro, dice come farlo arrivare da
 fuori:
 
@@ -198,15 +196,16 @@ fuori:
 #+end_src
 
 #+RESULTS:
-: -- a port no wire feeds --------------------------------------- payments
-: 
-: In payments, nothing feeds db, which worker requires (postgres). Each
-: port that is required is fed by one wire.
-: 
-: Nothing in payments provides postgres. Add a part that does, or let
-: payments require it: (db postgres) in its :requires, and the wire ((self
-: db) (worker db)).
+#+begin_example
+-- a port no wire feeds --------------------------------------- payments
 
+In payments, nothing feeds db, which worker requires (postgres). Each
+port that is required is fed by one wire.
+
+Nothing in payments provides postgres. Add a part that does, or let
+payments require it: (db postgres) in its :requires, and the wire ((self
+db) (worker db)).
+#+end_example
 * Una porta alimentata due volte
 
 #+begin_src emacs-lisp :results output vector
@@ -216,15 +215,16 @@ fuori:
 #+end_src
 
 #+RESULTS:
-: -- a port fed twice ----------------------------------------------- shop
-: 
-: In shop, (payments db) is fed by 2 wires:
-: 
-:     ((pgpay sql) (payments db))
-:     ((pg sql) (payments db))
-: 
-: A port that is required has one source. Which one is meant?
+#+begin_example
+-- a port fed twice ----------------------------------------------- shop
 
+In shop, (payments db) is fed by 2 wires:
+
+    ((pgpay sql) (payments db))
+    ((pg sql) (payments db))
+
+A port that is required has one source. Which one is meant?
+#+end_example
 Qui il rimedio non è uno: quale dei due database è quello giusto lo sa
 solo chi scrive.
 
@@ -260,7 +260,6 @@ protocols are http, postgres and redis.
 
 Did you mean http?
 #+end_example
-
 Un'immagine con uno spazio, e repliche che non sono un numero:
 
 #+begin_src emacs-lisp :results output vector
@@ -285,7 +284,6 @@ postgres:16, registry.example/pay/api:2.1.
 The unit shop/api has -1 replicas. Replicas are 0 or more: 0 keeps the
 unit, with no pod.
 #+end_example
-
 * Una nota
 
 Una nota non ferma niente: dice qualcosa che vale la pena sapere. Nel
@@ -297,12 +295,13 @@ nessuno:
 #+end_src
 
 #+RESULTS:
-: -- a port that feeds nothing -------------------------------------- shop
-: 
-: In shop, (pg sql) provides postgres, and no wire takes it.
-: 
-: It is lowered all the same. If no one needs it, it can go.
+#+begin_example
+-- a port that feeds nothing -------------------------------------- shop
 
+In shop, (pg sql) provides postgres, and no wire takes it.
+
+It is lowered all the same. If no one needs it, it can go.
+#+end_example
 * Che cosa promettono i test
 
 Le regole sono leggi, provate su cento sistemi rotti a caso in un modo

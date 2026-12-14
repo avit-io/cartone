@@ -31,7 +31,6 @@ cartone-law-said-where             Every problem is said, under a title, with it
 cartone-law-refusal-goes-home      Whatever resource the cluster refuses, it is said as an element of the term, at a place of the term.
 cartone-law-wait-says-the-wires    A unit that waits is said with what it reads from each of its wires.
 #+end_example
-
 * Il cablaggio
 
 - =wired= controlla il generatore: ciò che fa è ben cablato e chiuso.

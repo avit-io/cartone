@@ -50,7 +50,6 @@ restart  Deployment/shop-payments/api
 wait     Deployment/shop-payments/api
          Deployment/shop-payments/worker
 #+end_example
-
 Nessun Deployment dei pagamenti è riapplicato, ma entrambi sono riavviati,
 e solo dopo che il nuovo database è pronto. Il vecchio =pg= resta: è
 ancora nel sistema, anche se nessuno lo usa (il capitolo 4 lo nota).
@@ -75,7 +74,6 @@ wait     Deployment/shop-payments/api
 delete   Deployment/shop/pgpay
          Service/shop/pgpay
 #+end_example
-
 * Dal cluster vuoto
 
 #+begin_src emacs-lisp

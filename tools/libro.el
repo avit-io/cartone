@@ -39,13 +39,20 @@
     (setq buffer-file-name file
           default-directory (file-name-directory file))
     ;; Docstrings quote as written, whatever the locale: curved quotes come and go with it.
+    ;; An answer of more than one line is an example block, so no line of it is an empty
+    ;; ": "; and no blank line follows the block, as Org of Emacs 31 writes it, whatever the
+    ;; Org that evaluates.
     (let ((org-confirm-babel-evaluate nil)
+          (org-babel-min-lines-for-block-output 2)
           (text-quoting-style 'grave))
       (delay-mode-hooks (org-mode))
       (condition-case err
           (org-babel-execute-buffer)
         (error (error "%s, line %d: %s" (file-name-nondirectory file)
                       (line-number-at-pos) (error-message-string err)))))
+    (goto-char (point-min))
+    (while (re-search-forward "^#\\+end_example\n\n" nil t)
+      (replace-match "#+end_example\n" t t))
     (set-buffer-modified-p nil)
     (setq buffer-file-name nil)
     (buffer-string)))

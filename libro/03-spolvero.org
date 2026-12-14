@@ -36,7 +36,6 @@ workload  (shop web)                   Deployment/shop/web
 workload  (shop payments api)          Deployment/shop-payments/api
 workload  (shop payments worker)       Deployment/shop-payments/worker
 #+end_example
-
 Lo strato è l'ordine in cui si applicano, qualunque sia il cablaggio: un
 filo ha bisogno dell'indirizzo di chi offre, un carico dei collegamenti
 delle sue porte. Due servizi che si chiamano a vicenda non fanno un
@@ -100,7 +99,6 @@ spec:
         - configMapRef:
             name: api-db
 #+end_example
-
 Chi alimenta =db= lo dice la ConfigMap =api-db=, che nasce dal filo.
 Ricollegare =db= a un altro database cambia la ConfigMap, non il
 Deployment: è ciò che tiene lo spolvero per elementi, e il piano piccolo
@@ -145,7 +143,6 @@ spec:
     ports:
     - port: sql
 #+end_example
-
 * I nomi
 
 I nomi seguono il cammino. Un namespace è il cammino della scatola unito

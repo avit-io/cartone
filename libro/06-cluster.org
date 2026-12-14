@@ -33,10 +33,11 @@ sceglie l'altro pod e il suo namespace, su quella porta.
 #+end_src
 
 #+RESULTS:
-: shop.payments.api      può raggiungere shop.pg, porta sql
-: shop.payments.worker   può raggiungere shop.pg, porta sql
-: shop.web               può raggiungere shop.payments.api, porta http
-
+#+begin_example
+shop.payments.api      può raggiungere shop.pg, porta sql
+shop.payments.worker   può raggiungere shop.pg, porta sql
+shop.web               può raggiungere shop.payments.api, porta http
+#+end_example
 È esattamente il cablaggio. Il worker non compare a destra: nessuno lo
 raggiunge. Solo il web raggiunge i pagamenti.
 
@@ -77,7 +78,6 @@ As Kubernetes said it:
 
     admission webhook "registries.policy.example" denied the request: spec.template.spec.containers[0].image: image is not from registry.example
 #+end_example
-
 Il campo =spec.template.spec.containers[0].image= è diventato l'immagine
 dell'unità, con il suo valore: è lì che va cambiata. Quando la risposta
 non porta i campi, resta l'elemento, che è già il posto giusto:
@@ -106,7 +106,6 @@ As Kubernetes said it:
 
     deployments.apps "pg" is forbidden: exceeded quota: shop-quota, requested: count/deployments.apps=1, used: count/deployments.apps=3, limited: count/deployments.apps=3
 #+end_example
-
 Anche quando la risorsa è un filo:
 
 #+begin_src emacs-lisp :results output vector
@@ -132,7 +131,6 @@ As Kubernetes said it:
 
     configmaps "web-pay" already exists
 #+end_example
-
 * Quando un'unità non parte
 
 Un pod che non parte dice un motivo su un nome con un hash. Riportato al
@@ -146,15 +144,16 @@ termine, dice l'unità, la sua immagine, e ciò che legge dai suoi fili:
 #+end_src
 
 #+RESULTS:
-: -- a unit that does not start ------------------------ shop/payments/api
-: 
-: The pods of Deployment/shop-payments/api, the unit shop/payments/api,
-: wait: ImagePullBackOff.
-: 
-: Kubernetes cannot pull the image of the unit, "pay/api:2.1". The image
-: is written in the unit: the name or the tag is wrong, or the registry
-: wants credentials.
+#+begin_example
+-- a unit that does not start ------------------------ shop/payments/api
 
+The pods of Deployment/shop-payments/api, the unit shop/payments/api,
+wait: ImagePullBackOff.
+
+Kubernetes cannot pull the image of the unit, "pay/api:2.1". The image
+is written in the unit: the name or the tag is wrong, or the registry
+wants credentials.
+#+end_example
 #+begin_src emacs-lisp :results output vector
 (princ (cartone-text
         (cartone-explain (cartone-graph shop-v1)
@@ -176,7 +175,6 @@ start, from its wires, is where to look first:
 
 Its log says why: kubectl logs -n shop-payments deploy/api --previous
 #+end_example
-
 Chi si ferma subito dopo l'avvio di solito non trova ciò che legge: qui
 c'è scritto che cosa legge, da quale filo e in quale ConfigMap.
 
@@ -190,15 +188,16 @@ c'è scritto che cosa legge, da quale filo e in quale ConfigMap.
 #+end_src
 
 #+RESULTS:
-: -- a resource of no element ------------------------------------ cluster
-: 
-: Deployment/shop/legacy is not made by this graph: another system made
-: it, or someone by hand.
-: 
-: Kubernetes said:
-: 
-:     deployments.apps "legacy" is forbidden
+#+begin_example
+-- a resource of no element ------------------------------------ cluster
 
+Deployment/shop/legacy is not made by this graph: another system made
+it, or someone by hand.
+
+Kubernetes said:
+
+    deployments.apps "legacy" is forbidden
+#+end_example
 * Al bordo, con Concione
 
 Cartone non parla con nessun cluster: dà valori. Chi parla è al bordo, e

@@ -41,7 +41,6 @@ chi offre alla porta di chi chiede, e le scatole restano come confini.
 (boundary (shop))
 (boundary (shop payments))
 #+end_example
-
 Il filo =((pg sql) (payments db))= attraversa il bordo dei pagamenti e si
 apre in due archi, uno per l'api e uno per il worker. Il filo
 =((web http) (self www))= va al mondo, il cammino =(world)=.
@@ -77,7 +76,6 @@ Inside, it is needed by:
 Put the system in a box with a part that provides it, and a wire between
 them.
 #+end_example
-
 * Il diagramma
 
 Un'altra lettura del grafo è un diagramma di Mermaid, per chi guarda:
@@ -103,7 +101,6 @@ flowchart LR
   shop_payments_api -- "http → pay · http" --> shop_web
   shop_web -- "http → www · http" --> world
 #+end_example
-
 * L'associatività
 
 Aprire una scatola mette le sue parti nella scatola che la contiene, con
@@ -115,11 +112,12 @@ i fili ricollegati. Le parti dei pagamenti diventano =paymentsapi= e
 #+end_src
 
 #+RESULTS:
-: ((web http) (self www))
-: ((pg sql) (paymentsapi db))
-: ((pg sql) (paymentsworker db))
-: ((paymentsapi http) (web pay))
-
+#+begin_example
+((web http) (self www))
+((pg sql) (paymentsapi db))
+((pg sql) (paymentsworker db))
+((paymentsapi http) (web pay))
+#+end_example
 Il grafo non cambia: stessi nodi, stessi archi, letti per nome piatto.
 
 #+begin_src emacs-lisp
