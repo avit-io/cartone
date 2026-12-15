@@ -625,6 +625,11 @@ A system without wires is not broken: HOW is none."
                    [((kind . "ServiceAccount") (name . "api") (namespace . "shop"))]))
     (should (equal (seq-map #'cartone-ref (cartone--of-kind "NetworkPolicy" resources)) '("NetworkPolicy/shop/deny")))))
 
+(ert-deftest cartone-a-url-has-the-scheme-of-its-protocol ()
+  (should (equal (alist-get 'PAY_URL (cartone-binding 'pay 'https "pay.example" 443)) "https://pay.example:443"))
+  (should (equal (alist-get 'PAY_URL (cartone-binding 'pay 'http "pay.example" 80)) "http://pay.example:80"))
+  (should-not (assq 'DB_URL (cartone-binding 'db 'postgres "db.example" 5432))))
+
 (ert-deftest cartone-bad-raws ()
   "Each has one problem, and says it."
   (pcase-dolist (`(,kind . ,words)

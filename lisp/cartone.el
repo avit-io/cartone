@@ -31,9 +31,9 @@
 
 ;;;; Terms
 
-(defconst cartone-protocols '(http postgres redis)
+(defconst cartone-protocols '(http https postgres redis)
   "The protocols a port may speak.
-A binding carries HOST and PORT, and for http a URL too.")
+A binding carries HOST and PORT, and for http and https a URL too.")
 
 (defun cartone-binding (port protocol host number)
   "What the wire that feeds PORT tells its consumer, as variables.
@@ -41,8 +41,8 @@ The provider speaks PROTOCOL, at HOST and NUMBER."
   (let ((variable (lambda (what) (intern (format "%s_%s" (upcase (symbol-name port)) what)))))
     `((,(funcall variable "HOST") . ,host)
       (,(funcall variable "PORT") . ,(number-to-string number))
-      ,@(and (eq protocol 'http)
-             `((,(funcall variable "URL") . ,(format "http://%s:%s" host number)))))))
+      ,@(and (memq protocol '(http https))
+             `((,(funcall variable "URL") . ,(format "%s://%s:%s" protocol host number)))))))
 
 (defun cartone-unit (name image replicas provides requires settings)
   "The unit NAME: a workload of IMAGE, in REPLICAS.
