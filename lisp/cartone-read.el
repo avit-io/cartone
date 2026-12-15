@@ -20,8 +20,11 @@
 ;; A definition sees only those before it, so nothing calls itself and reading always ends.
 ;; How much is computed is bounded too.  There are no files, no processes and no network.
 ;;
-;; The wall of a cluster has a file of its own, (wall ENTRANCE...), since it is not of who
-;; writes the system.
+;; A name costs what its value did, each time it is used: what is bounded is what comes out.
+;;
+;; Two other files are not of who writes the system.  That of the cluster has definitions,
+;; which its systems see, and at the end (wall ENTRANCE...).  That of what is given,
+;; (given (NAME VALUE)...), is written by who releases.
 
 ;;; Code:
 
@@ -50,9 +53,9 @@
                                            :found (truncate-string-to-width (prin1-to-string found) 200 nil nil t)
                                            :why why)))))
 
-(defun cartone--spend ()
-  "Count one value, and stop if they are too many."
-  (when (< (cl-decf cartone--read-fuel) 0)
+(defun cartone--spend (&optional much)
+  "Count one value, or MUCH, and stop if they are too many."
+  (when (< (cl-decf cartone--read-fuel (or much 1)) 0)
     (cartone--refuse '... "It is too big, or goes round: a file of Cartone is read in a bounded time.")))
 
 ;;;; From the text to data
@@ -94,9 +97,20 @@
   "Whether VALUE is (MARK X), as a comma is read."
   (and (eq (car-safe value) mark) (consp (cdr value)) (null (cddr value))))
 
+(defun cartone--weight (value)
+  "What VALUE counts for: one, and a long string for more."
+  (if (stringp value) (1+ (/ (length value) 64)) 1))
+
+(defun cartone--valued (compute)
+  "What COMPUTE gives, as a name has it: (value VALUE COST).
+COST is what it took, and each use of the name counts for as much: a value
+used twice is two values in what comes out, though it is made once."
+  (let* ((before cartone--read-fuel) (value (funcall compute)))
+    (list 'value value (max 1 (- before cartone--read-fuel)))))
+
 (defun cartone--fill (template names)
   "TEMPLATE with what follows its commas computed, with NAMES."
-  (cartone--spend)
+  (cartone--spend (cartone--weight template))
   (cond ((cartone--mark-p '\, template) (cartone--compute (cadr template) names))
         ((vectorp template) (vconcat (cartone--fill-items (append template nil) names)))
         ((consp template) (cartone--fill-items template names))
@@ -115,7 +129,7 @@
     (nconc (nreverse filled) (and items (cartone--fill items names)))))
 
 (defun cartone--named (name names)
-  "What NAME is in NAMES: (value VALUE) or (function PARAMETERS BODY NAMES)."
+  "What NAME is in NAMES: (value VALUE COST) or (function PARAMETERS BODY NAMES)."
   (or (alist-get name names)
       (let ((known (append (seq-map #'car names) cartone-read-forms)))
         (cartone-ensure (list (cartone-problem 'no-name :at cartone--read-at :name name :names known
@@ -128,16 +142,18 @@
     ((or (pred stringp) (pred numberp) (pred keywordp) 't 'nil) form)
     ((pred symbolp)
      (pcase (cartone--named form names)
-       (`(value ,value) value)
+       (`(value ,value ,cost) (cartone--spend cost) value)
        (_ (cartone--refuse form "It is defined with parameters: it is called, (NAME VALUE...)."))))
     ((and `(quote ,data) (guard (cartone--mark-p 'quote form))) data)
     ((guard (cartone--mark-p '\` form)) (cartone--fill (cadr form) names))
     ((and `(text . ,parts) (guard (proper-list-p parts)))
-     (mapconcat (lambda (part)
-                  (let ((value (cartone--compute part names)))
-                    (if (and value (or (stringp value) (numberp value) (symbolp value))) (format "%s" value)
-                      (cartone--refuse part "In a text go strings, numbers and symbols."))))
-                parts ""))
+     (let ((text (mapconcat (lambda (part)
+                              (let ((value (cartone--compute part names)))
+                                (if (and value (or (stringp value) (numberp value) (symbolp value))) (format "%s" value)
+                                  (cartone--refuse part "In a text go strings, numbers and symbols."))))
+                            parts "")))
+       (cartone--spend (cartone--weight text))
+       text))
     (`(case ,subject . ,branches) (cartone--case form (cartone--compute subject names) branches names))
     ((and `(,(and name (pred symbolp)) . ,values) (guard (proper-list-p values)))
      (pcase (cartone--named name names)
@@ -145,7 +161,7 @@
         (unless (= (length parameters) (length values))
           (cartone--refuse form (format "%s wants %d values: %s." name (length parameters) parameters)))
         (cartone--fill body (append (seq-mapn (lambda (parameter value)
-                                                (list parameter 'value (cartone--compute value names)))
+                                                (cons parameter (cartone--valued (lambda () (cartone--compute value names)))))
                                               parameters values)
                                     before)))
        (_ (cartone--refuse form (format "%s is defined without parameters: it is written alone." name)))))
@@ -193,10 +209,7 @@
                                          "(PORT PROTOCOL)"))))
     (pcase (car-safe form)
       ('unit (let ((words (cartone--build-words form t)))
-               (cartone--build-list (plist-get words :provides)
-                                    (lambda (row) (and (cartone--port-p row) (= (length row) 3)
-                                                       (integerp (nth 2 row)) (< 0 (nth 2 row) 65536)))
-                                    "(PORT PROTOCOL NUMBER)")
+               (cartone--build-list (plist-get words :provides) #'cartone--port-p "(PORT PROTOCOL NUMBER)")
                (funcall requires words)
                (apply #'cartone-unit* (cadr form) words)))
       ('raw (let ((words (cartone--build-words form '(:resources :provides))))
@@ -239,15 +252,19 @@
       parameters
     (cartone--refuse form "The parameters are names, each once, and not those of the language.")))
 
-(defun cartone--define (form names)
-  "NAMES with what FORM, a definition, defines."
+(defun cartone--define (form names mine)
+  "NAMES with what FORM, a definition, defines.
+MINE are the names its file has defined already: a name is defined once in a
+file.  It may be one that the cluster defines, which it then hides."
   (pcase form
-    (`(define (,name . ,parameters) ,body)
-     (unless (and (cartone--name-p name) (not (assq name names))) (cartone--refuse name "It cannot be defined here: it is of the language, or already there."))
-     (cons (list name 'function (cartone--parameters form parameters) body names) names))
-    (`(define ,name ,body)
-     (unless (and (cartone--name-p name) (not (assq name names))) (cartone--refuse name "It cannot be defined here: it is of the language, or already there."))
-     (cons (list name 'value (cartone--fill body names)) names))
+    ((or `(define (,name . ,_) ,_) `(define ,name ,_))
+     (unless (and (cartone--name-p name) (not (memq name mine)))
+       (cartone--refuse name "It cannot be defined here: it is of the language, or already there."))
+     (pcase form
+       (`(define (,_ . ,parameters) ,body)
+        (cons (list name 'function (cartone--parameters form parameters) body names) names))
+       (`(define ,_ ,body)
+        (cons (cons name (cartone--valued (lambda () (cartone--fill body names)))) names))))
     (_ (cartone--refuse form "A definition is (define NAME DATA) or (define (NAME PARAMETER...) DATA)."))))
 
 (defmacro cartone--bounded (&rest body)
@@ -257,39 +274,84 @@
      (condition-case nil (progn ,@body)
        (excessive-lisp-nesting (cartone--refuse '... "It is nested too deep.")))))
 
-(defun cartone-read-system (text file given)
+(defun cartone--read-file (text file names last what)
+  "The definitions of TEXT, of FILE, after NAMES, and its last thing.
+LAST takes the last form and the names, and gives what it is, or nil if it is
+not the last thing of such a file; WHAT says in words what that is.  The
+answer is (THING . NAMES)."
+  (let (mine thing)
+    (pcase-dolist (`(,at ,form) (cartone--read-forms text file))
+      (let ((cartone--read-at at))
+        (when thing (cartone--refuse form (format "It comes after %s, which is the last thing in the file." what)))
+        (if (eq (car-safe form) 'define)
+            (setq names (cartone--define form names mine) mine (cons (caar names) mine))
+          (setq thing (or (funcall last form names)
+                          (cartone--refuse form (format "A file has (define ...), and at the end %s." what)))))))
+    (unless thing
+      (let ((cartone--read-at (list (intern file))))
+        (cartone--refuse nil (format "It does not end with %s." what))))
+    (cons thing names)))
+
+(defun cartone-read-system (text file given &optional names)
   "The system that TEXT, of FILE, writes, with its parameters GIVEN.
-GIVEN is an alist from the parameter to its value, a string."
+GIVEN is an alist from the parameter to its value.  NAMES are those that the
+cluster defines, as `cartone-read-cluster' gives them."
   (cartone--bounded
-    (let (names system)
-      (pcase-dolist (`(,at ,form) (cartone--read-forms text file))
-        (let ((cartone--read-at at))
-          (when system (cartone--refuse form "It comes after the system, which is the last thing in the file."))
-          (pcase form
-            (`(define . ,_) (setq names (cartone--define form names)))
-            (`(system ,parameters ,body)
-             (cartone--parameters form parameters)
-             (let ((missing (seq-remove (lambda (p) (assq p given)) parameters))
-                   (extra (seq-remove (lambda (p) (memq p parameters)) (seq-map #'car given))))
-               (when (or missing extra)
-                 (cartone-ensure (list (cartone-problem 'parameters :at at :wanted parameters :missing missing :extra extra)))))
-             (setq system (cartone-build
-                           (cartone--fill body (append (seq-map (pcase-lambda (`(,name . ,value)) (list name 'value value)) given)
-                                                       names)))))
-            (_ (cartone--refuse form "A file has (define ...), and at the end (system (PARAMETER...) TERM).")))))
-      (or system
-          (let ((cartone--read-at (list (intern file))))
-            (cartone--refuse nil "There is no system in it: (system (PARAMETER...) TERM)."))))))
+    (car (cartone--read-file
+          text file names
+          (lambda (form names)
+            (pcase form
+              (`(system ,parameters ,body)
+               (cartone--parameters form parameters)
+               (let ((missing (seq-remove (lambda (p) (assq p given)) parameters))
+                     (extra (seq-remove (lambda (p) (memq p parameters)) (seq-map #'car given))))
+                 (when (or missing extra)
+                   (cartone-ensure (list (cartone-problem 'parameters :at cartone--read-at :wanted parameters
+                                                          :missing missing :extra extra)))))
+               (cartone-build
+                (cartone--fill body (append (seq-map (pcase-lambda (`(,name . ,value))
+                                                       (list name 'value value (cartone--weight value)))
+                                                     given)
+                                            names))))))
+          "(system (PARAMETER...) TERM)"))))
+
+(defun cartone-read-cluster (text file)
+  "What TEXT, of FILE, says of a cluster: (WALL . NAMES).
+The file is of who runs the cluster.  It ends with (wall ENTRANCE...), and
+before it defines what the systems on the cluster see: what is of the cluster
+and they would write again, and what they all have in common."
+  (cartone--bounded
+    (pcase-let ((`((,wall) . ,names)
+                 (cartone--read-file
+                  text file nil
+                  (lambda (form names)
+                    (pcase form
+                      (`(wall . ,entrances)
+                       (list (cartone--build-list (cartone--fill entrances names)
+                                                  (lambda (e) (and (consp e) (car e) (symbolp (car e))))
+                                                  "(ENTRANCE WORDS...)")))))
+                  "(wall ENTRANCE...)")))
+      (cons wall names))))
 
 (defun cartone-read-wall (text file)
   "The wall that TEXT, of FILE, writes."
+  (car (cartone-read-cluster text file)))
+
+(defun cartone-read-given (text file)
+  "The parameters that TEXT, of FILE, gives: an alist.
+The file has one thing, (given (NAME VALUE)...), and nothing in it is
+computed: it is written by who releases, a pipeline, one line at a time."
   (cartone--bounded
     (pcase (cartone--read-forms text file)
-      (`((,at (wall . ,entrances)))
-       (let ((cartone--read-at at))
-         (cartone--build-list entrances (lambda (e) (and (consp e) (car e) (symbolp (car e)))) "(ENTRANCE WORDS...)")))
+      ((and `((,at (given . ,rows)))
+            (guard (and (proper-list-p rows)
+                        (seq-every-p (lambda (row) (and (proper-list-p row) (= (length row) 2) (cartone--name-p (car row))))
+                                     rows)
+                        (equal (seq-map #'car rows) (seq-uniq (seq-map #'car rows))))))
+       (ignore at)
+       (seq-map (pcase-lambda (`(,name ,value)) (cons name value)) rows))
       (_ (let ((cartone--read-at (list (intern file))))
-           (cartone--refuse nil "The file of a wall has one thing: (wall ENTRANCE...)."))))))
+           (cartone--refuse nil "The file of what is given has one thing: (given (NAME VALUE)...), each name once."))))))
 
 ;;;; The texts
 

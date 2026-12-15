@@ -114,8 +114,9 @@ emacs.pkgs.withPackages (epkgs: [ epkgs.cartone ])
 ## In Argo CD
 
 Nel repository GitOps si scrive un `cartone.eld`, e Argo CD chiama Cartone, che è un suo plugin: un
-sidecar senza credenziali. Come si installa è in [docs/argocd.org](docs/argocd.org), un esempio in
-[examples/gitops](examples/gitops).
+sidecar senza credenziali. Accanto stanno `given.eld`, la versione, che scrive la pipeline, e il file
+del cluster, con ciò che è suo: gli ingressi, il registry, ciò che i sistemi hanno in comune. Come si
+installa è in [docs/argocd.org](docs/argocd.org), un esempio in [examples/gitops](examples/gitops).
 
 ## Che cosa non c'è ancora
 

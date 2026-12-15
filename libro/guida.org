@@ -207,9 +207,14 @@ data:
   DB_PORT: "5432"
 #+end_example
 I nomi che fa Cartone non si ricopiano: =(:name api)= è il nome dell'unità
-accanto, =(:namespace)= il namespace della scatola. Se non lo dice, una
-risorsa si chiama come il raw e sta in quel namespace; =(namespace)=
-vuoto vuol dire che è di tutto il cluster. Spostare il database in casa è
+accanto, =(:namespace)= il namespace della scatola, =(:self)= il nome che
+hanno le risorse di questo raw. Se non lo dice, una risorsa si chiama come
+il raw e sta in quel namespace; =(namespace)= vuoto vuol dire che è di
+tutto il cluster. Con i nomi si calcola: =(:text "system:serviceaccount:"
+(:namespace) ":" (:name api))= è una stringa sola, e =(:json VALORE)= scrive
+un valore come documento JSON, per i campi che lo vogliono in una stringa
+(una policy): il documento resta un dato, e può nominare un'unità.
+Spostare il database in casa è
 mettere un'unità al posto del raw: i fili, e chi li usa, non cambiano.
 
 * Un sistema per più ambienti
@@ -327,7 +332,9 @@ virgola qualcosa si calcola:
 fondo, dice i parametri che vuole e il termine. Dopo una virgola vanno un
 nome, la chiamata di qualcosa di definito, =text= che unisce, =case= che
 sceglie. Una definizione vede solo quelle prima di lei: niente chiama sé
-stesso, e leggere finisce sempre. Il resto non è Cartone:
+stesso, e leggere finisce sempre. Anche quanto si calcola ha un limite: un
+valore usato due volte conta due volte, perché due volte esce. Il resto
+non è Cartone:
 
 #+begin_src emacs-lisp :results output vector
 (condition-case err
@@ -342,12 +349,24 @@ stesso, e leggere finisce sempre. Il resto non è Cartone:
 Nothing here is called shell-command. A definition sees those before it;
 the names are text, case, quote and `.
 #+end_example
-Lo stesso comando si usa a mano, e in una PR per dire che cosa cambia:
+Accanto al sistema stanno due file che non sono di chi lo scrive.
+=given.eld= ha i suoi parametri, =(given (version "1.4.2"))=: lo scrive chi
+rilascia, una pipeline, e non tocca altro. Il file del cluster, che
+=CARTONE_WALL= nomina, è di chi tiene il cluster: finisce con il muro,
+=(wall INGRESSO…)=, e prima definisce ciò che i sistemi lì sopra vedono
+senza riscriverlo, come il registry o l'ambiente, e ciò che hanno in
+comune. Così lo stesso sistema va su cluster diversi, e ciò che è di
+un'azienda sta nel suo file, non in Cartone. Un sistema può definire di
+nuovo un nome del cluster: vale per lui.
+
+Lo stesso comando si usa a mano, e in una PR per dire che cosa cambia: ogni
+lato del piano legge il suo =given.eld=, quindi una versione nuova si vede.
 
 #+begin_src sh :eval no
 export CARTONE_WALL=examples/gitops/wall.eld
-nix run .#command -- render examples/gitops/shop env=staging version=1.4
-nix run .#command -- plan main/shop pr/shop env=staging version=1.4
+nix run .#command -- render examples/gitops/shop
+nix run .#command -- render examples/gitops/shop version=1.5
+nix run .#command -- plan main/shop pr/shop
 #+end_src
 
 Argo applica senza un piano, quindi le risorse portano con sé l'ordine, in

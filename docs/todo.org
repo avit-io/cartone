@@ -24,9 +24,29 @@ commit, con le leggi che reggono e il libro aggiornato.
 | consegna via GitOps                                       | c'è                                           | 7    |
 
 Il primo banco di prova è un servizio web interno, piccolo: una replica, nessuno
-stato, nessun segreto, un utente non root. Non gli
-manca più niente: si può provare. Un worker con
-repliche elastiche vuole la fase 2.
+stato, nessun segreto, un utente non root. È passato da Helm a Cartone, e ciò
+che ha insegnato è qui sotto. Un worker con repliche elastiche vuole la fase 2.
+
+* DONE Dal primo banco
+
+Il primo file scritto funzionava, e aveva scorciatoie: ognuna era una cosa che
+mancava a Cartone.
+
+- [X] Una policy era JSON scritto a mano in una stringa, con dentro il nome di
+  un'unità ricopiato: =(:json VALORE)= e =(:text PARTE…)=, calcolati con i nomi.
+- [X] Un ruolo e il suo legame ripetevano lo stesso nome: =(:self)=.
+- [X] Account, registry e ciò che è comune stavano nel sistema: li definisce il
+  file del cluster, prima del muro.
+- [X] La versione stava in un file del controller, che la pipeline doveva saper
+  modificare: =given.eld=, e l'Application non ha parametri né nomina il plugin.
+- [X] =cartone plan= dava gli stessi parametri ai due lati: una versione nuova
+  non si vedeva.
+- [X] Il lettore non era limitato davvero: un valore usato due volte contava una,
+  e poche righe facevano calcolare senza fine.
+- [X] Il numero di una porta lo controllava solo il lettore, non =cartone-check=.
+- [X] Lo YAML: una chiave =on= letta come booleano, una lista in una lista.
+- [ ] Le risorse di un raw vanno in un'ondata sola: se una aspetta l'altra, il
+  primo tentativo fallisce e serve =retry=. Un ordine fra loro, se un caso lo chiede.
 
 * DONE Fase 0: lo YAML dice il vero
 
@@ -69,8 +89,8 @@ repliche elastiche vuole la fase 2.
   serve un ruolo nuovo.
 - [ ] Il Secret di =:pull= deve esserci in ogni namespace, e Cartone ne fa di nuovi.
 
-- [ ] Un raw non può nominare un altro raw (una ClusterRoleBinding e il suo ClusterRole
-  stanno insieme, e il nome si scrive due volte): solo se un caso lo chiede.
+- [X] Una ClusterRoleBinding e il suo ClusterRole stanno nello stesso raw, e il nome si
+  scriveva due volte: =(:self)=. Nominare un altro raw, solo se un caso lo chiede.
 
 * DONE Fase 4: il mondo
 

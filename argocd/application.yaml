@@ -1,8 +1,9 @@
-# A system in a GitOps repository: the directory has cartone.eld and nothing else.
+# A system in a GitOps repository: the directory has cartone.eld, and given.eld with its version.
+# The plugin is not named: it knows the directory by its cartone.eld.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: shop-staging
+  name: shop
   namespace: argocd
 spec:
   project: shops # it must allow Namespace, and the kinds of the raws, among the cluster resources
@@ -10,13 +11,8 @@ spec:
     repoURL: https://git.example/gitops.git
     path: shop
     targetRevision: main
-    plugin:
-      parameters:
-      - name: env
-        string: staging
-      - name: version
-        string: "1.4"
   destination:
     server: https://kubernetes.default.svc
   syncPolicy:
     automated: {prune: true, selfHeal: true}
+    retry: {limit: 3} # a resource of a raw may wait for another

@@ -205,14 +205,22 @@ round, nil a wire that is not there.  SEEN are the wires passed."
 (defun cartone--bad-value (value)
   "What in VALUE, of a resource, is not a value, as (FOUND WHY); or nil."
   (pcase value
-    ((or 't :false 'nil '(:namespace) `(:name ,(pred symbolp)) (pred stringp) (pred numberp)) nil)
+    ((or 't :false 'nil '(:namespace) '(:self) `(:name ,(pred symbolp)) (pred stringp) (pred numberp)) nil)
+    (`(:json ,document) (cartone--bad-value document))
+    ((and `(:text . ,parts) (guard (proper-list-p parts)))
+     (seq-some (lambda (part)
+                 (pcase part
+                   ((or (pred stringp) (pred numberp) '(:namespace) '(:self) `(:name ,(pred symbolp))) nil)
+                   (_ (list part "In a text go strings, numbers, and the names Cartone makes."))))
+               parts))
     ((pred vectorp) (seq-some #'cartone--bad-value value))
     ((and (pred proper-list-p)
-          (guard (seq-every-p (lambda (field) (and (consp field) (car field) (symbolp (car field)))) value)))
+          (guard (seq-every-p (lambda (field) (and (consp field) (car field) (or (symbolp (car field)) (stringp (car field)))))
+                              value)))
      (or (seq-some (lambda (field) (cartone--bad-value (cdr field))) value)
          (let ((fields (seq-map #'car value)))
            (unless (equal fields (seq-uniq fields)) (list value "It has a field twice.")))))
-    (_ (list value "It is not a value of a resource: a string, a number, t or :false, a vector, or an alist from symbols."))))
+    (_ (list value "It is not a value of a resource: a string, a number, t or :false, a vector, or an alist, from symbols or strings."))))
 
 (defun cartone--bad-resource (resource)
   "What is wrong with RESOURCE, as (FOUND WHY); or nil."
@@ -276,6 +284,16 @@ round, nil a wire that is not there.  SEEN are the wires passed."
            (list (cartone-problem 'bad-image :at path :image image)))
          (unless (natnump replicas)
            (list (cartone-problem 'bad-replicas :at path :replicas replicas)))
+         (seq-keep (lambda (port)
+                     (pcase port
+                       ((and `(,_ ,_ ,(and number (pred integerp))) (guard (< 0 number 65536))) nil)
+                       (_ (cartone-problem 'bad-port :at path :found port :wants "(PORT PROTOCOL NUMBER), the number from 1 to 65535: (http http 8080)"))))
+                   (nth 4 term))
+         (seq-keep (lambda (port)
+                     (pcase port
+                       ((or `(,_) `(,_ ,_)) nil)     ; with no protocol it is said already
+                       (_ (cartone-problem 'bad-port :at path :found port :wants "(PORT PROTOCOL): (db postgres)"))))
+                   (nth 5 term))
          (seq-mapcat (lambda (setting) (cartone--setting path term setting)) settings)))
        (`(raw ,_ ,resources ,provides)
         (append
@@ -458,11 +476,16 @@ A title with its place, then what is wrong and what to do."
   (format "The unit %s has %S replicas. Replicas are 0 or more: 0 keeps the unit, with no pod."
           (cartone-path-text at) replicas))
 
+(cartone-deftext bad-port "not a port" (at found wants)
+  (format "The unit %s has this among its ports:" (cartone-path-text at))
+  (list 'code found)
+  (format "What a unit provides is (PORT PROTOCOL NUMBER), and what it requires (PORT PROTOCOL). Here it wants %s." wants))
+
 (cartone-deftext bad-resource "not a resource" (at found why)
   (format "A resource of the raw %s has this:" (cartone-path-text at))
   (list 'code found)
   why
-  "A resource is an alist, as Kubernetes has it, with vectors for its lists. In the place of a value it may say (:name UNIT), the name of a unit beside it, or (:namespace), the namespace they are in.")
+  "A resource is an alist, as Kubernetes has it, with vectors for its lists; a key is a symbol, or a string when it is computed. In the place of a value it may say (:name UNIT), the name of a unit beside it, (:namespace), the namespace they are in, or (:self), the name of the resources of this raw. (:text PART...) joins them into one string, and (:json VALUE) writes a value as JSON.")
 
 (cartone-deftext bad-address "not an address" (at found)
   (format "The raw %s provides this:" (cartone-path-text at))

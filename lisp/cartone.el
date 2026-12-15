@@ -106,14 +106,12 @@ may put its own after those it is given, for when they are not."
 (defun cartone-interface (term)
   "The interface of TERM: (PROVIDES . REQUIRES).
 Each is a list of (PORT PROTOCOL)."
-  (pcase term
-    (`(unit ,_ ,_ ,_ ,provides ,requires ,_)
-     (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides)
-           requires))
-    (`(raw ,_ ,_ ,provides)
-     (list (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides)))
-    (`(box ,_ ,provides ,requires ,_ ,_)
-     (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides) requires))))
+  (pcase-let ((`(,provides . ,requires)
+               (pcase term
+                 (`(unit ,_ ,_ ,_ ,provides ,requires ,_) (cons provides requires))
+                 (`(raw ,_ ,_ ,provides) (list provides))
+                 (`(box ,_ ,provides ,requires ,_ ,_) (cons provides requires)))))
+    (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides) requires)))
 
 (defun cartone-closed-p (term)
   "Whether TERM requires nothing: it is a system, and it can be lowered."
@@ -133,9 +131,15 @@ Each is a list of (PORT PROTOCOL)."
   "VALUE, of a resource of a raw, with FUNCTION applied to its references.
 A raw does not write again the names that Cartone makes.  In the place of a
 value it may say (:name PART), the name of the resources of the unit PART
-beside it, or (:namespace), the namespace they are all in."
+beside it; (:namespace), the namespace they are all in; or (:self), the name
+its own resources have when they say none.  A value may be made of them:
+\(:text PART...) is its parts as one string, and (:json VALUE) is VALUE as a
+document of JSON, in a string."
   (pcase value
-    ((or `(:name ,_) '(:namespace)) (funcall function value))
+    ((or `(:name ,_) '(:namespace) '(:self)) (funcall function value))
+    ((and `(:text . ,parts) (guard (proper-list-p parts)))
+     (cons :text (seq-map (lambda (part) (cartone-map-refs function part)) parts)))
+    (`(:json ,document) (list :json (cartone-map-refs function document)))
     ((pred vectorp) (vconcat (seq-map (lambda (item) (cartone-map-refs function item)) value)))
     ((pred consp) (seq-map (lambda (field)
                              (if (consp field)

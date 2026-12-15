@@ -64,6 +64,30 @@
                   (metadata . ,(cartone--meta "deny" namespace nil))
                   (spec . ((podSelector) (policyTypes . ["Ingress"]))))))))
 
+(defun cartone--json (value)
+  "VALUE, of a resource, as JSON.  It is YAML too, on one line."
+  (cond ((null value) "{}")
+        ((eq value t) "true")
+        ((eq value :false) "false")
+        ((numberp value) (number-to-string value))
+        ((stringp value) (json-encode-string value))
+        ((symbolp value) (json-encode-string (symbol-name value)))
+        ((vectorp value) (format "[%s]" (mapconcat #'cartone--json value ",")))
+        (t (format "{%s}" (mapconcat (pcase-lambda (`(,key . ,item))
+                                       (concat (json-encode-string (format "%s" key)) ":" (cartone--json item)))
+                                     value ",")))))
+
+(defun cartone--said (value)
+  "VALUE, its references told, with what it computes computed: texts and JSON."
+  (pcase value
+    (`(:text . ,parts) (mapconcat (lambda (part) (format "%s" part)) parts ""))
+    (`(:json ,document) (cartone--json (cartone--said document)))
+    ((pred vectorp) (vconcat (seq-map #'cartone--said value)))
+    ((pred consp) (seq-map (lambda (field)
+                             (if (consp field) (cons (car field) (cartone--said (cdr field))) field))
+                           value))
+    (_ value)))
+
 (defun cartone--settle (path resource)
   "RESOURCE, of the raw at PATH, with its references told and its name complete.
 It is called as the raw, and is in the namespace of its box, if it does not
@@ -71,14 +95,20 @@ say otherwise.  A resource with (namespace), and nothing in it, is of the
 whole cluster, and is called with its whole path.  To settle again changes
 nothing."
   (let* ((own (cartone--namespace path))
-         (told (cartone-map-refs (lambda (ref)
-                                   (pcase ref
-                                     (`(:name ,unit) (cartone--leaf unit))
-                                     ('(:namespace) own)))
-                                 resource))
+         ;; The name it has if it says none: (:self), which so does not depend on itself.
+         (self (if (equal (assq 'namespace (alist-get 'metadata resource)) '(namespace))
+                   (cartone--joined path)
+                 (and path (cartone--leaf path))))
+         (told (cartone--said
+                (cartone-map-refs (lambda (ref)
+                                    (pcase ref
+                                      (`(:name ,unit) (cartone--leaf unit))
+                                      ('(:namespace) own)
+                                      ('(:self) self)))
+                                  resource)))
          (meta (alist-get 'metadata told))
          (namespace (if-let* ((said (assq 'namespace meta))) (cdr said) own))
-         (name (or (alist-get 'name meta) (if namespace (cartone--leaf path) (cartone--joined path)))))
+         (name (or (alist-get 'name meta) self)))
     `((apiVersion . ,(alist-get 'apiVersion told)) (kind . ,(alist-get 'kind told))
       (metadata . ((name . ,name) (namespace . ,namespace)
                    ,@(seq-remove (lambda (field) (or (memq (car field) '(name namespace)) (equal field '(labels))))
@@ -568,25 +598,30 @@ provides."
   (mapconcat (lambda (r) (string-join (cartone--yaml-lines r 0) "\n")) resources "\n---\n"))
 
 (defun cartone--alist-p (value)
-  "Whether VALUE is a map: a list of (SYMBOL . VALUE)."
-  (and (consp value) (consp (car value)) (symbolp (caar value))))
+  "Whether VALUE is a map: a list of (KEY . VALUE), the key a symbol or a string."
+  (and (consp value) (consp (car value)) (or (symbolp (caar value)) (stringp (caar value)))))
 
 (defconst cartone--yaml-words '("true" "false" "null" "yes" "no" "on" "off" "y" "n")
   "The words that YAML 1.1 reads as something else than a string, in any case.")
 
 (defun cartone--scalar (value)
   "VALUE as a scalar of YAML.
-A string stays a string; t is true, :false is false, nil the empty map."
+A string stays a string; t is true, :false is false, nil the empty map.
+What is not a scalar, a list in a list, is written as JSON, on one line."
   (cond ((null value) "{}")
         ((eq value t) "true")
         ((eq value :false) "false")
         ((numberp value) (number-to-string value))
-        ((not (stringp value)) (prin1-to-string value))
+        ((not (stringp value)) (cartone--json value))
         ((and (string-match-p "\\`[A-Za-z/][-A-Za-z0-9./_]*\\(:[-A-Za-z0-9./_]+\\)?\\'" value)
               (not (member (downcase value) cartone--yaml-words)))
          value)
         ;; YAML reads the strings of JSON, escapes and all.
         (t (json-encode-string value))))
+
+(defun cartone--key (key)
+  "KEY of a map, as YAML reads it: a string, whatever it looks like."
+  (cartone--scalar (format "%s" key)))
 
 (defun cartone--yaml-lines (value indent)
   "The lines of the map or sequence VALUE, at INDENT."
@@ -600,13 +635,13 @@ A string stays a string; t is true, :false is false, nil the empty map."
                     value)
       (seq-mapcat (pcase-lambda (`(,key . ,item))
                     (cond ((cartone--alist-p item)
-                           (cons (format "%s%s:" pad key) (cartone--yaml-lines item (+ indent 2))))
+                           (cons (format "%s%s:" pad (cartone--key key)) (cartone--yaml-lines item (+ indent 2))))
                           ((and (vectorp item) (> (length item) 0))
                            (if (seq-some #'cartone--alist-p item)
-                               (cons (format "%s%s:" pad key) (cartone--yaml-lines item indent))
-                             (list (format "%s%s: [%s]" pad key (mapconcat #'cartone--scalar item ", ")))))
-                          ((vectorp item) (list (format "%s%s: []" pad key)))
-                          (t (list (format "%s%s: %s" pad key (cartone--scalar item))))))
+                               (cons (format "%s%s:" pad (cartone--key key)) (cartone--yaml-lines item indent))
+                             (list (format "%s%s: [%s]" pad (cartone--key key) (mapconcat #'cartone--scalar item ", ")))))
+                          ((vectorp item) (list (format "%s%s: []" pad (cartone--key key))))
+                          (t (list (format "%s%s: %s" pad (cartone--key key) (cartone--scalar item))))))
                   value))))
 
 (provide 'cartone-spolvero)

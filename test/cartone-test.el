@@ -633,9 +633,28 @@ A system without wires is not broken: HOW is none."
                    (bad-resource :resources (((apiVersion . "v1") (kind . "Role") (kind . "Role"))))
                    (bad-address :provides ((sql postgres 5432))) (bad-address :provides ((sql postgres 0 "db.example")))
                    (bad-address :provides ((sql postgres 5432 "http://db.example")))
-                   (no-unit :resources (((apiVersion . "v1") (kind . "Role") (who . (:name apj)))))))
+                   (no-unit :resources (((apiVersion . "v1") (kind . "Role") (who . (:name apj)))))
+                   (no-unit :resources (((apiVersion . "v1") (kind . "Role") (who . (:json ((sub . (:text "a:" (:name apj)))))))))
+                   (bad-resource :resources (((apiVersion . "v1") (kind . "Role") (who . (:text "a" (b))))))))
     (let ((problems (cartone-check (apply #'cartone-test--raw words))))
       (should (equal (cons words (seq-map #'car problems)) (list words kind)))
+      (should (stringp (cartone-report problems))))))
+
+(ert-deftest cartone-a-raw-computes-with-the-names ()
+  "A document that names a unit is written as data, and Cartone writes the string."
+  (let* ((role '((apiVersion . "v1") (kind . "ClusterRole") (metadata . ((namespace)))
+                 (ref . (:self))
+                 (trust . (:json ((who . (:text "account:" (:namespace) ":" (:name api))) (all . [t "a\"b"]) (none) ("a key:made" . 1))))))
+         (resources (cartone-spolvero (cartone-graph (cartone-test--raw :resources (list role)))))
+         (made (seq-find (lambda (r) (equal (cartone-ref r) "ClusterRole/shop-cloud")) resources)))
+    (should (equal (alist-get 'ref made) "shop-cloud"))
+    (should (equal (alist-get 'trust made) "{\"who\":\"account:shop:api\",\"all\":[true,\"a\\\"b\"],\"none\":{},\"a key:made\":1}"))))
+
+(ert-deftest cartone-bad-ports ()
+  (pcase-dolist (`(,word ,port) '((:provides (http http)) (:provides (http http "80")) (:provides (http http 0))
+                                  (:requires (db postgres 5432))))
+    (let ((problems (cartone-check (cartone-unit* 'a :image "x" word (list port)))))
+      (should (equal (list port (seq-map #'car problems)) (list port '(bad-port))))
       (should (stringp (cartone-report problems))))))
 
 (ert-deftest cartone-a-raw-does-not-take-a-name ()
@@ -731,7 +750,7 @@ A system without wires is not broken: HOW is none."
                        (not-cartone "(system () (unit a :image \"x\"") (not-cartone "(system () (unit a))) ")
                        (not-cartone "(define text 1) (system () (unit a))") (not-cartone "(define a 1) (define a 2)")
                        (not-cartone "(system () (unit a)) (system () (unit a))") (not-cartone "")
-                       (not-cartone "(system () (unit \"a\"))") (not-cartone "(system () (unit a :provides ((http http))))")
+                       (not-cartone "(system () (unit \"a\"))")
                        (not-cartone "(system () (box a :parts (b)))") (not-cartone "(system () (box a :part ()))")
                        (not-cartone "(system () (unit a image \"x\"))")
                        (parameters "(system (env) (unit a))")))
@@ -747,19 +766,48 @@ A system without wires is not broken: HOW is none."
                          (mapconcat (lambda (i) (format "(define a%d (,@a%d ,@a%d))" (1+ i) i i)) (number-sequence 0 60) "")
                          "(system () (unit a))"))
                 :type 'cartone-wrong)
-  (should-error (cartone-test--read (concat "(define a " (make-string 5000 ?\() (make-string 5000 ?\)) ")")) :type 'cartone-wrong))
+  (should-error (cartone-test--read (concat "(define a " (make-string 5000 ?\() (make-string 5000 ?\)) ")")) :type 'cartone-wrong)
+  ;; A value used twice is made once, and is two all the same in what comes out.
+  (dolist (doubling '("(define a%d [,a%d ,a%d])" "(define a%d ,(text a%d a%d))"))
+    (should-error (cartone-test--read
+                   (concat "(define a0 \"0123456789\")"
+                           (mapconcat (lambda (i) (format doubling (1+ i) i i)) (number-sequence 0 60) "")
+                           "(system () (box s :parts ((raw r :resources (((apiVersion . \"v1\") (kind . \"X\") (d . ,a61)))))))"))
+                  :type 'cartone-wrong)))
+
+(ert-deftest cartone-the-cluster-defines-for-its-systems ()
+  "What is of the cluster is said once, by who runs it; a system may hide a name, in itself."
+  (pcase-let ((`(,wall . ,names)
+               (cartone-read-cluster "(define registry \"r.example\") (define (image name) ,(text registry \"/\" name))
+                                      (define class \"public\") (wall (public :namespace \"ingress\" :class ,class))"
+                                     "wall.eld")))
+    (should (equal wall '((public :namespace "ingress" :class "public"))))
+    (should (equal (cartone-read-system "(define registry \"mine\") (system () (unit a :image ,(image 'a) :env ((R ,registry))))"
+                                        "cartone.eld" nil names)
+                   (cartone-unit* 'a :image "r.example/a" :env '((R "mine")))))
+    (should-error (cartone-read-cluster "(define a 1)" "wall.eld") :type 'cartone-wrong)
+    (should-error (cartone-read-cluster "(wall) (define a 1)" "wall.eld") :type 'cartone-wrong)))
+
+(ert-deftest cartone-what-is-given-is-data ()
+  (should (equal (cartone-read-given ";; by the pipeline\n(given (version \"1.4.2\") (replicas 3))" "given.eld")
+                 '((version . "1.4.2") (replicas . 3))))
+  (dolist (text '("" "(given (version))" "(given (a 1) (a 2))" "(given (a 1)) (given (b 2))" "(define a 1)"))
+    (should-error (cartone-read-given text "given.eld") :type 'cartone-wrong)))
 
 (ert-deftest cartone-the-command-renders ()
   (let ((process-environment (append (list (concat "CARTONE_WALL=" cartone-test--root "examples/gitops/wall.eld")
-                                           "ARGOCD_APP_PARAMETERS=[{\"name\":\"env\",\"string\":\"prod\"}]")
+                                           "ARGOCD_APP_PARAMETERS=[]")
                                      process-environment))
         (shop (concat cartone-test--root "examples/gitops/shop")))
+    ;; The version is beside the system, and one written counts over it.
+    (should (string-search "image: registry.example/shop/web:1.4.2\n" (cartone-run (list "render" shop))))
     (let ((yaml (cartone-run (list "render" shop "version=1.4"))))
-      (dolist (line '("image: registry.example/shop/web:1.4" "- host: shop.example" "ingressClassName: public" "DB_HOST: db.prod.example"))
+      (dolist (line '("image: registry.example/shop/web:1.4\n" "- host: shop.example" "ingressClassName: public" "DB_HOST: db.prod.example"))
         (should (string-search line yaml))))
     (should (equal (cartone-run (list "plan" shop shop "version=1")) "nothing changes\n"))
     (should (string-match-p "^apply +Deployment/shop/web$" (cartone-run (list "plan" "/nowhere" shop "version=1"))))
-    (should-error (cartone-run (list "render" shop "version=1" "env=prod")) :type 'cartone-usage)
+    (should-error (cartone-run (list "render" shop "version=1" "version=2")) :type 'cartone-usage)
+    (should-error (cartone-run (list "render" shop "env=prod")) :type 'cartone-wrong)
     (should-error (cartone-run (list "render" "/nowhere" "version=1")) :type 'cartone-usage)
     (should-error (cartone-run '("eval" "1")) :type 'cartone-usage)))
 
@@ -793,7 +841,10 @@ A system without wires is not broken: HOW is none."
                    ("perché no" . "\"perché no\"")
                    ("postgres:16" . "postgres:16") ("online" . "online")
                    (t . "true") (:false . "false") (12 . "12") (nil . "{}")))
-    (should (equal (cartone-yaml `(((key . ,value)))) (concat "key: " text)))))
+    (should (equal (cartone-yaml `(((key . ,value)))) (concat "key: " text))))
+  ;; A key is a string too, and a list in a list is still a list.
+  (should (equal (cartone-yaml '(((on . "1") (rows . [[1 "a b"] [((k . t))]]))))
+                 "\"on\": \"1\"\nrows: [[1,\"a b\"], [{\"k\":true}]]")))
 
 ;;;; The book
 

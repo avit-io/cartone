@@ -9,12 +9,16 @@ un sidecar del =argocd-repo-server=.
 1. *L'immagine.* =nix build .#image= la fa; la CI la pubblica su un tag =v<versione>=
    come =ghcr.io/avit-io/cartone=. Si fissa per digest: una versione nuova può
    cambiare le risorse di tutti i sistemi insieme.
-2. *Il muro.* Una ConfigMap =cartone-wall= nel namespace di Argo, con la chiave
-   =wall.eld=: gli ingressi del cluster ([[file:../examples/gitops/wall.eld][un esempio]]). È di chi tiene il cluster: chi
-   scrive un sistema non la cambia.
+2. *Il cluster.* Una ConfigMap =cartone-wall= nel namespace di Argo, con la chiave
+   =wall.eld=: ciò che il cluster definisce per i suoi sistemi (registry, ambiente,
+   ciò che hanno in comune) e, in fondo, i suoi ingressi ([[file:../examples/gitops/wall.eld][un esempio]]). È di chi tiene
+   il cluster: chi scrive un sistema non la cambia.
 3. *Il sidecar.* Il patch in [[file:../argocd/sidecar.yaml][argocd/sidecar.yaml]].
-4. *Un'Application* per sistema e ambiente, come [[file:../argocd/application.yaml][argocd/application.yaml]]. I parametri
-   sono quelli di =(system (env version) …)=, e sono stringhe.
+4. *Un'Application* per sistema, come [[file:../argocd/application.yaml][argocd/application.yaml]]: non nomina il plugin,
+   che riconosce la cartella dal suo =cartone.eld=, e non ha parametri. La versione
+   sta in =given.eld=, accanto al sistema: la pipeline riscrive quel file e nessun
+   altro, e in git si vede che cosa gira. Un parametro dell'Application conta sopra
+   quel file, per un'anteprima. Per molti sistemi, un ApplicationSet sulle cartelle.
 
 * Che cosa può e che cosa non può
 
@@ -35,3 +39,6 @@ dice quali tipi e quali namespace un'Application può usare.
 - Argo aspetta che un'ondata stia bene prima della successiva. I fili verso il mondo
   vengono per ultimi, dopo i carichi.
 - In git si vede il termine e non lo YAML: =cartone plan= in una PR dice che cosa cambia.
+- Le risorse di un raw vanno nella stessa ondata. Se una aspetta l'altra (un legame
+  che vuole pronto ciò che lega), il primo tentativo può fallire: l'Application
+  vuole =syncPolicy.retry=.

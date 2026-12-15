@@ -100,9 +100,12 @@ porta il risultato, quindi nessun'altra lettura ha bisogno del muro.
 Un /raw/ non gira qui: dà risorse come sono, e porte con il loro indirizzo.
 Un suo filo fa la ConfigMap e nessuna NetworkPolicy, perché non ci sono pod
 da aprire; per chi chiede non cambia niente. Le sue risorse nominano ciò
-che Cartone genera con dei riferimenti, =(:name UNITÀ)= e =(:namespace)=,
-che restano nel grafo come cammini e si sciolgono nello spolvero: così
-l'associatività vale anche per loro.
+che Cartone genera con dei riferimenti, =(:name UNITÀ)=, =(:namespace)= e
+=(:self)=, che restano nel grafo come cammini e si sciolgono nello
+spolvero: così l'associatività vale anche per loro. Per questo ciò che si
+calcola con un nome, =(:text …)= e =(:json …)=, si calcola lì e non nel
+lettore: un documento JSON che nomina un'unità resta un dato fino a quando
+i nomi ci sono.
 
 Il ritorno non può rileggere ciò che non lascia traccia: un riferimento
 sciolto, una porta che nessuno usa. =cartone-seen= è il grafo come le
@@ -186,6 +189,15 @@ In un repository un sistema è un dato (=cartone.eld=), e si legge in due
 passi puri: si riempiono le virgole, poi dal dato si fa il termine. Non si
 valuta mai Lisp, perché chi scrive il file non è chi possiede la macchina
 che lo legge. =cartone-write= va al contrario, e la legge è che si torna.
+Quanto si calcola è limitato da ciò che esce, non da ciò che è scritto: un
+nome costa quanto è costato il suo valore, a ogni uso.
+
+Tre file, di tre persone. Il sistema è di chi lo scrive. I suoi parametri
+(=given.eld=) sono di chi rilascia: un file intero, riscritto da una
+pipeline, che non deve saper modificare né Lisp né il formato di un
+controller. Il cluster (il muro, e le sue definizioni) è di chi lo tiene: è
+il posto di ciò che un chart comune dava a tutti, e di ciò che è proprio
+di un'azienda.
 
 Un controller GitOps riceve risorse e non un piano. =cartone-export= mette
 nelle risorse ciò che il piano direbbe: le ondate, e nel template di un

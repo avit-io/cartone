@@ -28,7 +28,7 @@
         cp -r _build/cartone $out
       '';
 
-      version = "0.1.0";
+      version = "0.2.0";
 
       # The command. What follows its -- is never an option of Emacs, so it cannot load or evaluate.
       commandWith = emacs: pkgs.writeShellScriptBin "cartone" ''
@@ -94,10 +94,10 @@
         # The command, called as Argo CD does: nobody's home, no locale, and what it is given is not Lisp.
         command = pkgs.runCommand "cartone-command" { } ''
           run() { env -i HOME=/nonexistent CARTONE_WALL=${./examples/gitops/wall.eld} ${command}/bin/cartone "$@"; }
-          run render ${./examples/gitops/shop} env=staging version=1.4 > out.yaml
-          grep -q 'image: registry.example/shop/web:1.4' out.yaml
+          run render ${./examples/gitops/shop} > out.yaml
+          grep -q 'image: registry.example/shop/web:1.4.2$' out.yaml
           if run render ${./examples/gitops/shop} env=staging > no.yaml 2> why; then exit 1; fi
-          test ! -s no.yaml && grep -q 'Not given: version' why
+          test ! -s no.yaml && grep -q 'Given, and not wanted: env' why
           if run --eval '(write-region "x" nil "ran")' 2> /dev/null; then exit 1; fi
           test ! -e ran
           cp out.yaml $out
