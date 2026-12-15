@@ -25,7 +25,7 @@ cartone-protocols
 #+end_src
 
 #+RESULTS:
-: (http postgres redis)
+: (http https postgres redis)
 
 * L'interfaccia
 

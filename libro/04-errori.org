@@ -256,7 +256,7 @@ As a name it would be payapi.
 -- no such protocol --------------------------------------- shop/pay-api
 
 The port http of shop/pay-api speaks htttp, which is not a protocol. The
-protocols are http, postgres and redis.
+protocols are http, https, postgres and redis.
 
 Did you mean http?
 #+end_example
