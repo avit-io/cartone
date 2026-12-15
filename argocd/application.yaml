@@ -1,0 +1,22 @@
+# A system in a GitOps repository: the directory has cartone.eld and nothing else.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: shop-staging
+  namespace: argocd
+spec:
+  project: shops # it must allow Namespace, and the kinds of the raws, among the cluster resources
+  source:
+    repoURL: https://git.example/gitops.git
+    path: shop
+    targetRevision: main
+    plugin:
+      parameters:
+      - name: env
+        string: staging
+      - name: version
+        string: "1.4"
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}

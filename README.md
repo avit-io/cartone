@@ -86,6 +86,9 @@ che cosa scrivere, caso per caso, lo dice [la guida](libro/guida.org).
 | `cartone-spolvero`  | le risorse per elementi, i limiti di Kubernetes, lift, raggiungibilità, YAML, Mermaid |
 | `cartone-plan`      | il piano da un grafo a un altro                                    |
 | `cartone-explain`   | ciò che dice il cluster, nelle parole del termine                  |
+| `cartone-read`      | il file `cartone.eld`: un dato, letto e mai valutato               |
+| `cartone-export`    | le risorse per chi le applica senza un piano                       |
+| `cartone-command`   | il comando: `cartone render`, `cartone plan`                       |
 
 ## Provarlo
 
@@ -108,9 +111,15 @@ inputs.cartone.url = "github:avit-io/cartone";
 emacs.pkgs.withPackages (epkgs: [ epkgs.cartone ])
 ```
 
+## In Argo CD
+
+Nel repository GitOps si scrive un `cartone.eld`, e Argo CD chiama Cartone, che è un suo plugin: un
+sidecar senza credenziali. Come si installa è in [docs/argocd.org](docs/argocd.org), un esempio in
+[examples/gitops](examples/gitops).
+
 ## Che cosa non c'è ancora
 
-Cartone dà valori e non parla con nessun cluster: chi applica il piano, e porta indietro ciò che
+Cartone non parla con nessun cluster: con Argo CD non serve. Chi applica il piano, e porta indietro ciò che
 il cluster risponde, è al bordo, e sarà un oggetto di [Concione](https://github.com/avit-io/concione).
 Un'unità è un Deployment: dati e segreti sono fuori, come dice il disegno.
 

@@ -1,0 +1,37 @@
+#+title: Cartone in Argo CD
+
+Argo CD trova un =cartone.eld= in una cartella del repository GitOps, chiama
+Cartone, e applica ciò che risponde. Cartone è un /config management plugin/:
+un sidecar del =argocd-repo-server=.
+
+* Installarlo
+
+1. *L'immagine.* =nix build .#image= la fa; la CI la pubblica su un tag =v<versione>=
+   come =ghcr.io/avit-io/cartone=. Si fissa per digest: una versione nuova può
+   cambiare le risorse di tutti i sistemi insieme.
+2. *Il muro.* Una ConfigMap =cartone-wall= nel namespace di Argo, con la chiave
+   =wall.eld=: gli ingressi del cluster ([[file:../examples/gitops/wall.eld][un esempio]]). È di chi tiene il cluster: chi
+   scrive un sistema non la cambia.
+3. *Il sidecar.* Il patch in [[file:../argocd/sidecar.yaml][argocd/sidecar.yaml]].
+4. *Un'Application* per sistema e ambiente, come [[file:../argocd/application.yaml][argocd/application.yaml]]. I parametri
+   sono quelli di =(system (env version) …)=, e sono stringhe.
+
+* Che cosa può e che cosa non può
+
+Il file si legge come dato, e non si valuta niente. Il sidecar non ha
+credenziali: né il token di Kubernetes, né Secret, né la =/tmp= del
+repo-server. Gira non root, con il disco in sola lettura e un limite di
+memoria. Quanto un file fa calcolare è limitato.
+
+Ciò che resta è quello che può chiunque scriva manifest: un =raw= dà
+risorse qualsiasi, anche un ClusterRoleBinding. Lo ferma l'AppProject, che
+dice quali tipi e quali namespace un'Application può usare.
+
+* Che cosa sapere
+
+- Argo cancella ciò che sparisce dal termine. Un raw con dentro dei dati vuole
+  l'annotazione =argocd.argoproj.io/sync-options: Prune=false=.
+- L'AppProject deve permettere =Namespace=, e i tipi di tutto il cluster che i raw usano.
+- Argo aspetta che un'ondata stia bene prima della successiva. I fili verso il mondo
+  vengono per ultimi, dopo i carichi.
+- In git si vede il termine e non lo YAML: =cartone plan= in una PR dice che cosa cambia.

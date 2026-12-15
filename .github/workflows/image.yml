@@ -1,0 +1,31 @@
+# The sidecar of Argo CD, published on a tag v<version>: ghcr.io/avit-io/cartone:<version>.
+name: image
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - name: nix flake check
+        run: nix flake check --no-update-lock-file -L
+      - name: nix build .#image
+        run: nix build .#image --no-update-lock-file -L
+      - name: push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          image=$(docker load < result | sed -n 's/^Loaded image: //p')
+          # The tag of the repository is the version in the flake, or nothing is published.
+          [ "$image" = "ghcr.io/avit-io/cartone:${GITHUB_REF_NAME#v}" ]
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$image"

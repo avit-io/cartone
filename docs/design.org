@@ -136,6 +136,9 @@ uno, lo dà come valore (=:fix=, applicato da =cartone-mend=).
 | =not-for-the-world= | una porta che non parla http | —                        |
 | =shared-host=  | due porte, un host       | —                                |
 | =not-the-system= | parole del mondo in una scatola interna | —             |
+| =not-cartone=  | il file                  | —                                |
+| =no-name=      | un nome nel file         | il più vicino, nel testo         |
+| =parameters=   | i parametri del sistema  | —                                |
 | =same-name=    | due risorse, un nome     | —                                |
 | =no-protocol=  | una porta                | il più vicino, detto nel testo   |
 | =not-a-wire=   | un filo                  | —                                |
@@ -176,6 +179,18 @@ lente: =get= dà il grafo e un complemento con ciò che non è nostro,
 complemento c'è già nel server-side apply: i field manager. Cartone
 applicherebbe come manager =cartone= e possiederebbe solo i campi che
 genera.
+
+* Il file, e chi lo applica
+
+In un repository un sistema è un dato (=cartone.eld=), e si legge in due
+passi puri: si riempiono le virgole, poi dal dato si fa il termine. Non si
+valuta mai Lisp, perché chi scrive il file non è chi possiede la macchina
+che lo legge. =cartone-write= va al contrario, e la legge è che si torna.
+
+Un controller GitOps riceve risorse e non un piano. =cartone-export= mette
+nelle risorse ciò che il piano direbbe: le ondate, e nel template di un
+carico l'impronta di ciò che i pod leggono all'avvio. La legge: il
+template cambia quando il piano riavvierebbe, e solo allora.
 
 * Che cosa resta fuori
 

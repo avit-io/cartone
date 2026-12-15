@@ -1,0 +1,13 @@
+# How Argo CD calls Cartone: a config management plugin, in a sidecar of the repo-server.
+# It is in the image, at /home/argocd/cmp-server/config/plugin.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: ConfigManagementPlugin
+metadata:
+  name: cartone
+spec:
+  # A directory with this file is a system: the Application need not name the plugin.
+  discover:
+    fileName: "./cartone.eld"
+  # No shell: the parameters of the Application arrive in ARGOCD_APP_PARAMETERS.
+  generate:
+    command: [cartone, render, .]

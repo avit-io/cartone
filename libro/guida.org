@@ -288,6 +288,73 @@ da sé. Si aggiunge anche da fuori:
            (when-let* ((host (alist-get 'hostname pod))) (list host))))
 #+end_src
 
+* In un repository GitOps
+
+In git si scrive un file, =cartone.eld=, e Argo CD chiama Cartone. Il file
+è un dato: Cartone lo legge e non lo valuta, quindi niente di ciò che c'è
+scritto può aprire file, chiamare processi o usare la rete. Le parti sono
+=(unit NOME PAROLE…)=, =(box NOME PAROLE…)= e =(raw NOME PAROLE…)=, con le
+parole di prima e senza apici. Ogni cosa sta per sé stessa, e dopo una
+virgola qualcosa si calcola:
+
+#+begin_src emacs-lisp :results output vector
+(require 'cartone-read)
+
+(princ
+ (cartone-source
+  (cartone-read-system "
+(define common (:grace 30))
+
+(define (service name version)
+  (unit ,name :image ,(text \"shop/\" name \":\" version) ,@common))
+
+(system (env version)
+  (box shop
+       :parts (,(service 'web version)
+               (unit worker :image \"shop/worker:1\"
+                            :replicas ,(case env (\"prod\" 3) (else 1))))))"
+   "cartone.eld" '((env . "prod") (version . "1.4")))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+(cartone-box* 'shop
+  :parts (list (cartone-unit* 'web :image "shop/web:1.4"
+                 :grace 30)
+               (cartone-unit* 'worker :image "shop/worker:1" :replicas 3)))
+#+end_example
+=define= dà un nome a un dato, o a un dato con dei parametri; =system=, in
+fondo, dice i parametri che vuole e il termine. Dopo una virgola vanno un
+nome, la chiamata di qualcosa di definito, =text= che unisce, =case= che
+sceglie. Una definizione vede solo quelle prima di lei: niente chiama sé
+stesso, e leggere finisce sempre. Il resto non è Cartone:
+
+#+begin_src emacs-lisp :results output vector
+(condition-case err
+    (cartone-read-system "(system () (unit web :image ,(shell-command \"id\")))" "cartone.eld" nil)
+  (cartone-wrong (princ (cartone-report (cadr err)))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- no such name ------------------------------------------ cartone.eld:1
+
+Nothing here is called shell-command. A definition sees those before it;
+the names are text, case, quote and `.
+#+end_example
+Lo stesso comando si usa a mano, e in una PR per dire che cosa cambia:
+
+#+begin_src sh :eval no
+export CARTONE_WALL=examples/gitops/wall.eld
+nix run .#command -- render examples/gitops/shop env=staging version=1.4
+nix run .#command -- plan main/shop pr/shop env=staging version=1.4
+#+end_src
+
+Argo applica senza un piano, quindi le risorse portano con sé l'ordine, in
+ondate, e nel template di ogni carico un'impronta di ciò che i suoi pod
+leggono all'avvio: se cambia un filo, cambia l'impronta, e i pod
+ripartono. Come si installa è in [[file:../docs/argocd.org][docs/argocd.org]].
+
 * Sapere che cosa non va
 
 =cartone-check= per il cablaggio, =cartone-graph= per un sistema chiuso,

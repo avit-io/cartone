@@ -16,6 +16,9 @@
 (require 'cartone-plan)
 (require 'cartone-explain)
 (require 'cartone-shop)
+(require 'cartone-read)
+(require 'cartone-export)
+(require 'cartone-command)
 
 (defconst cartone-test--root
   (expand-file-name "../" (file-name-directory (or load-file-name buffer-file-name)))
@@ -244,6 +247,21 @@ A system without wires is not broken: HOW is none."
   "The generator of broken systems, for `sinopia-law'."
   (lambda (seed size) (cartone-test--broken seed size)))
 
+(defun cartone-test--rewired (graph n)
+  "GRAPH with the wire N fed by another that speaks the same, and an account changed."
+  (pcase-let* ((`(graph ,nodes ,edges . ,rest) graph)
+               (inside (seq-remove (lambda (e) (nth 4 e)) edges))
+               (wire (and inside (nth (% n (length inside)) inside)))
+               (other (seq-find (lambda (e) (and (eq (nth 3 e) (nth 3 wire)) (not (equal (nth 1 e) (nth 1 wire))))) inside))
+               (node (nth (% n (length nodes)) nodes)))
+    `(graph ,(seq-map (lambda (x)
+                        (if (and (eq x node) (assq 'account (nth 6 x)))
+                            (append (butlast x) (list (seq-map (lambda (s) (if (eq (car s) 'account) '(account (other "one")) s)) (nth 6 x))))
+                          x))
+                      nodes)
+            ,(seq-map (lambda (e) (if (and other (eq e wire)) (append (list 'edge (nth 1 other)) (nthcdr 2 e)) e)) edges)
+            ,@rest)))
+
 (defun cartone-test--flat-graph (graph)
   "The nodes, edges and raws of GRAPH with flat paths, in one order."
   (pcase-let ((`(graph ,nodes ,edges ,_ ,raws) graph))
@@ -328,6 +346,30 @@ A system without wires is not broken: HOW is none."
         (equal (seq-sort-by #'cartone-ref #'string<
                             (cartone-perform (cartone-plan ga gb) (cartone-spolvero ga)))
                (seq-sort-by #'cartone-ref #'string< (cartone-spolvero gb))))))
+
+   (sinopia-law
+    'cartone-law-written
+    "A term written in a file, and read without evaluating it, is the term."
+    (list (cartone-test--gen))
+    (lambda (term)
+      (equal (cartone-read-system (prin1-to-string `(system () ,(cartone-write term))) "x.eld" nil) term)))
+
+   (sinopia-law
+    'cartone-law-export
+    "Without a plan, a workload changes when the plan would restart it, and only then."
+    (list (cartone-test--gen) (sinopia-gen-nat))
+    (lambda (term n)
+      (let* ((graph (cartone-graph term cartone-test--wall))
+             (other (cartone-test--rewired graph n))
+             (restarted (cadr (assq 'restart (cartone-plan graph other))))
+             (pods (lambda (make g) (seq-keep (lambda (r) (and (equal (alist-get 'kind r) "Deployment") (cons (cartone-ref r) r)))
+                                              (funcall make g)))))
+        (seq-every-p (pcase-lambda (`(,ref . ,resource))
+                       (let ((same (equal (assoc ref (funcall pods #'cartone-spolvero other))
+                                          (assoc ref (funcall pods #'cartone-spolvero graph)))))
+                         (eq (and same (equal (cdr (assoc ref (funcall pods #'cartone-export other))) resource))
+                             (and same (not (member ref restarted))))))
+                     (funcall pods #'cartone-export graph)))))
 
    (sinopia-law
     'cartone-law-plan-still
@@ -653,6 +695,93 @@ A system without wires is not broken: HOW is none."
                    (twice (a :namespace "x") (a :namespace "y"))))
     (should (equal (cons wall (seq-map #'car (cartone-check-wall wall))) (list wall kind)))
     (should (stringp (cartone-report (cartone-check-wall wall))))))
+
+;;;; The file, which is closed
+
+(defun cartone-test--read (text &rest given)
+  "The system that TEXT writes, with GIVEN."
+  (cartone-read-system text "cartone.eld" given))
+
+(ert-deftest cartone-a-file-computes-only-after-a-comma ()
+  (should (equal (cartone-test--read
+                  "(define tag \"2\") (define rest (:grace 5 :grace 9))
+                   (define (service name n) (unit ,name :image ,(text \"shop/\" name \":\" tag) :replicas ,n ,@rest))
+                   (system (env) (box shop :parts (,(service 'a (case env (\"prod\" 3) (else 1)))
+                                                   (unit b :image ,env :env ((A . (,env)))))))"
+                  '(env . "prod"))
+                 (cartone-box* 'shop :parts (list (cartone-unit* 'a :image "shop/a:2" :replicas 3 :grace 5)
+                                                 (cartone-unit* 'b :image "prod" :env '((A "prod"))))))))
+
+(ert-deftest cartone-a-file-is-closed ()
+  "What is not Cartone is refused, whatever Lisp would do of it; and nothing runs."
+  (let ((ran nil))
+    (cl-letf (((symbol-function 'cartone-test--run) (lambda (&rest _) (setq ran t) "x")))
+      (pcase-dolist (`(,kind ,text)
+                     '((no-name "(system () (unit a :image ,(cartone-test--run)))")
+                       (no-name "(system () (unit a :image ,(shell-command \"true\")))")
+                       (no-name "(system () (unit a :image ,(funcall 'cartone-test--run)))")
+                       (no-name "(system () (unit a :image ,load-path))")
+                       (no-name "(define (f x) ,(f x)) (system () ,(f 1))")
+                       (no-name "(define (f) ,(g)) (define (g) ,(f)) (system () ,(f))")
+                       (not-cartone "(cartone-test--run)") (not-cartone "(progn (cartone-test--run))")
+                       (not-cartone "(system () (cartone-test--run))")
+                       (not-cartone "(system () (unit a :image ,((lambda () (cartone-test--run)))))")
+                       (not-cartone "(system () (box a :parts #1=((unit b) . #1#)))")
+                       (not-cartone "#s(hash-table data (a 1))") (not-cartone "#[0 \"\" [] 0]")
+                       (not-cartone "(system () (unit a :image \"x\"") (not-cartone "(system () (unit a))) ")
+                       (not-cartone "(define text 1) (system () (unit a))") (not-cartone "(define a 1) (define a 2)")
+                       (not-cartone "(system () (unit a)) (system () (unit a))") (not-cartone "")
+                       (not-cartone "(system () (unit \"a\"))") (not-cartone "(system () (unit a :provides ((http http))))")
+                       (not-cartone "(system () (box a :parts (b)))") (not-cartone "(system () (box a :part ()))")
+                       (not-cartone "(system () (unit a image \"x\"))")
+                       (parameters "(system (env) (unit a))")))
+        (let ((problems (cadr (should-error (cartone-test--read text) :type 'cartone-wrong))))
+          (should (equal (list text (seq-map #'car problems)) (list text (list kind))))
+          (should (stringp (cartone-report problems)))))
+      (should-not ran))))
+
+(ert-deftest cartone-a-file-ends ()
+  "Definitions that double, and lists too deep, are stopped."
+  (should-error (cartone-test--read
+                 (concat "(define a0 (1 1))"
+                         (mapconcat (lambda (i) (format "(define a%d (,@a%d ,@a%d))" (1+ i) i i)) (number-sequence 0 60) "")
+                         "(system () (unit a))"))
+                :type 'cartone-wrong)
+  (should-error (cartone-test--read (concat "(define a " (make-string 5000 ?\() (make-string 5000 ?\)) ")")) :type 'cartone-wrong))
+
+(ert-deftest cartone-the-command-renders ()
+  (let ((process-environment (append (list (concat "CARTONE_WALL=" cartone-test--root "examples/gitops/wall.eld")
+                                           "ARGOCD_APP_PARAMETERS=[{\"name\":\"env\",\"string\":\"prod\"}]")
+                                     process-environment))
+        (shop (concat cartone-test--root "examples/gitops/shop")))
+    (let ((yaml (cartone-run (list "render" shop "version=1.4"))))
+      (dolist (line '("image: registry.example/shop/web:1.4" "- host: shop.example" "ingressClassName: public" "DB_HOST: db.prod.example"))
+        (should (string-search line yaml))))
+    (should (equal (cartone-run (list "plan" shop shop "version=1")) "nothing changes\n"))
+    (should (string-match-p "^apply +Deployment/shop/web$" (cartone-run (list "plan" "/nowhere" shop "version=1"))))
+    (should-error (cartone-run (list "render" shop "version=1" "env=prod")) :type 'cartone-usage)
+    (should-error (cartone-run (list "render" "/nowhere" "version=1")) :type 'cartone-usage)
+    (should-error (cartone-run '("eval" "1")) :type 'cartone-usage)))
+
+(ert-deftest cartone-the-world-comes-last ()
+  "An Ingress is well when someone answers: its wave is after the workloads."
+  (let ((waves (seq-map (lambda (r) (cons (alist-get 'kind r)
+                                          (string-to-number (alist-get cartone-wave-annotation (alist-get 'annotations (alist-get 'metadata r))))))
+                        (cartone-export (cartone-graph shop-v1)))))
+    (should (< (alist-get "ConfigMap" waves nil nil #'equal) (alist-get "Deployment" waves nil nil #'equal)
+               (alist-get "Ingress" waves nil nil #'equal)))))
+
+;;;; The modules
+
+(ert-deftest cartone-a-name-is-defined-once ()
+  "There is one name space: a name of one module would take that of another."
+  (let (names)
+    (dolist (file (directory-files (concat cartone-test--root "lisp/") t "\\.el\\'"))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (while (re-search-forward "^(\\(?:cl-\\)?def[a-z]+ \\(cartone[^ )]+\\)" nil t) (push (match-string 1) names))))
+    (should (> (length names) 100))
+    (should-not (seq-difference names (seq-uniq names) #'eq))))
 
 ;;;; The YAML
 

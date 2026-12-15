@@ -24,6 +24,8 @@ cartone-law-reach                  Who may talk to whom, by the NetworkPolicies,
 cartone-law-lift                   The graph is read back from its resources, as they can tell it.
 cartone-law-plan-lifted            From what is read back to the graph it came from the plan is empty.
 cartone-law-plan                   The plan from one graph to another brings the resources of the first to those of the second.
+cartone-law-written                A term written in a file, and read without evaluating it, is the term.
+cartone-law-export                 Without a plan, a workload changes when the plan would restart it, and only then.
 cartone-law-plan-still             From a graph to itself the plan is empty.
 cartone-law-one-cause              A system broken in one way has one problem, and of the kind of the breaking.
 cartone-law-mend                   Where a problem has a mend, the mended system is well wired; a typo or a wire turned round is mended to what it was.

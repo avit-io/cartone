@@ -21,12 +21,12 @@ commit, con le leggi che reggono e il libro aggiornato.
 | host, TLS, classe dell'Ingress, più endpoint, pesi DNS    | c'è                                           | 4    |
 | job a orario                                              | manca                                         | 5    |
 | segreti                                                   | manca                                         | 6    |
-| consegna via GitOps                                       | manca                                         | 7    |
+| consegna via GitOps                                       | c'è                                           | 7    |
 
 Il primo banco di prova è un servizio web interno, piccolo: una replica, nessuno
-stato, nessun segreto, un utente non root. Si scrive già tutto, e
-gli manca la fase 7, che viene quindi prima della 2. Un worker con
-repliche elastiche vuole le fasi 2 e 7.
+stato, nessun segreto, un utente non root. Non gli
+manca più niente: si può provare. Un worker con
+repliche elastiche vuole la fase 2.
 
 * DONE Fase 0: lo YAML dice il vero
 
@@ -97,34 +97,34 @@ repliche elastiche vuole le fasi 2 e 7.
 - [ ] =:secrets '((VARIABILE SECRET CHIAVE))=: solo riferimenti, mai il valore nel
   termine. Chi riempie il Secret è un =raw=.
 
-* TODO Fase 7: la consegna
+* DONE Fase 7: la consegna
 
-- [ ] La versione dell'immagine la cambia la pipeline: decidere se come argomento
-  della funzione d'ambiente, o su ciò che è esportato.
-- [ ] Nel repository GitOps si scrive Cartone, e nient'altro: Argo CD chiama Cartone e ne
+- [X] La versione dell'immagine la cambia la pipeline: è un parametro del sistema,
+  dato dall'Application.
+- [X] Nel repository GitOps si scrive Cartone, e nient'altro: Argo CD chiama Cartone e ne
   ha le risorse. Un comando solo, =cartone render=: legge il sistema da una cartella, dà
   lo YAML su stdout, e se qualcosa non va il testo del problema su stderr e un codice
   diverso da zero, che Argo mostra com'è.
-- [ ] Un'immagine OCI con Emacs, Sinopia, Cartone e il comando, fatta dal flake e
+- [X] Un'immagine OCI con Emacs, Sinopia, Cartone e il comando, fatta dal flake e
   pubblicata dalla CI a ogni versione. È un sidecar del repo-server, con il suo
   =plugin.yaml= (/config management plugin/): riconosce la cartella da un file
-  =cartone.el=, e l'ambiente arriva come parametro dell'Application.
-- [ ] *Chiuso a Cartone.* Ciò che sta in git si legge come dato e non si valuta come Lisp:
+  =cartone.eld=, e l'ambiente arriva come parametro dell'Application.
+- [X] *Chiuso a Cartone.* Ciò che sta in git si legge come dato e non si valuta come Lisp:
   un lettore suo conosce =unit=, =box=, =raw=, il muro, e =define= con parametri per
   gli ambienti e ciò che è comune. Nessun =eval=, niente file, processi o rete, e
   nessuna ricorsione, quindi finisce sempre. Ogni altra forma è un problema, detto
   come gli altri. Le schede nuove stanno nell'immagine, non in git.
-- [ ] *Nessuna credenziale:* il sidecar non monta il token del ServiceAccount né Secret, gira
-  non root, con il disco in sola lettura, un limite di tempo e di memoria. La versione dell'immagine è fissata:
-  cambiarla può cambiare ciò che Argo applica a tutti.
-- [ ] Nella PR si vede il termine e non lo YAML: un controllo della CI chiama lo stesso
-  comando, e scrive =cartone-plan= dal ramo principale alla PR.
-- [ ] Solo nell'esportazione, ciò che il piano fa e il GitOps no: l'ordine degli
+- [X] *Nessuna credenziale:* il sidecar non monta il token del ServiceAccount né Secret, gira
+  non root, con il disco in sola lettura, un limite di tempo e di memoria.
+  La versione dell'immagine è fissata: cambiarla può cambiare ciò che Argo applica a tutti.
+- [ ] Nella PR si vede il termine e non lo YAML: =cartone plan= c'è, e va chiamato
+  dalla CI del repository GitOps.
+- [X] Solo nell'esportazione, ciò che il piano fa e il GitOps no: l'ordine degli
   strati, e il riavvio quando cambia un filo (un checksum delle ConfigMap).
 - [ ] Un'Application per sistema e ambiente la fa un ApplicationSet, dalle cartelle o
   da un elenco. Oppure Cartone stesso, con un =raw= che ha per risorsa
   l'Application: un sistema di sistemi.
-- [ ] Argo cancella ciò che sparisce: un raw con dati vuole =Prune=false=.
+- [X] Argo cancella ciò che sparisce: un raw con dati vuole =Prune=false=.
 
 * TODO Fase 8: il passaggio
 
