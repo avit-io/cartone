@@ -19,11 +19,13 @@
 (require 'seq)
 (require 'cartone)
 (require 'cartone-check)
+(require 'cartone-setting)
 
 (defun cartone--unit-reading (path term)
   "The reading of the unit TERM at PATH."
-  (pcase-let ((`(unit ,_ ,image ,replicas ,provides ,requires) term))
-    (list :nodes (list (list 'node path image replicas provides requires))
+  (pcase-let ((`(unit ,name ,image ,replicas ,provides ,requires ,settings) term))
+    (list :nodes (list (list 'node path image replicas provides requires
+                             (cartone-canonical-settings settings name)))
           :edges nil
           :boundaries nil
           :outs (seq-map (lambda (provide) (list (car provide) 'at path (car provide))) provides)
@@ -83,7 +85,7 @@ It says who inside needs it."
 
 (defun cartone-graph (term)
   "The graph of the system TERM: (graph NODES EDGES BOUNDARIES).
-A node is (node PATH IMAGE REPLICAS PROVIDES REQUIRES), an edge
+A node is (node PATH IMAGE REPLICAS PROVIDES REQUIRES SETTINGS), an edge
 \(edge (PATH PORT) (PATH PORT) PROTOCOL) from who provides to who consumes, a
 boundary (boundary PATH).  What TERM provides is consumed by the world, the
 path (world).  A box at the top is needed: it is the namespace of its units."

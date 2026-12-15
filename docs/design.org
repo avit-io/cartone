@@ -13,7 +13,7 @@ ciascuna si dice nelle sue parole.
 Un termine è una somma di Sinopia (=cartone-term=):
 
 #+begin_src emacs-lisp :eval no
-(unit NAME IMAGE REPLICAS PROVIDES REQUIRES)   ; PROVIDES: (PORTA PROTOCOLLO NUMERO)
+(unit NAME IMAGE REPLICAS PROVIDES REQUIRES SETTINGS)   ; PROVIDES: (PORTA PROTOCOLLO NUMERO)
 (box  NAME PROVIDES REQUIRES PARTS WIRES)      ; REQUIRES: (PORTA PROTOCOLLO); WIRES: (SORGENTE POZZO)
 #+end_src
 
@@ -56,11 +56,34 @@ strato:
 | filo      | un arco           | ConfigMap per chi chiede, NetworkPolicy per chi offre; Ingress verso il mondo |
 | carico    | un nodo           | Deployment, con =envFrom= dei suoi collegamenti        |
 
+Accanto al carico stanno le risorse che le sue impostazioni vogliono, come
+il ServiceAccount di =:account=.
+
 L'ordine degli strati non dipende dal cablaggio, quindi un cablaggio
 ciclico non fa un ordine ciclico. Un carico conosce i nomi dei suoi
 collegamenti (=foglia-porta=) e non chi li alimenta: ricollegare cambia
 una ConfigMap. I nomi sono senza trattini, così ogni giunzione con il
 trattino è iniettiva.
+
+* Le impostazioni
+
+Ciò che un carico vuole per sé non è cablaggio, e non ha struttura: variabili,
+risorse, probe, identità. È un alist nell'unità, =(NOME . VALORE)=, e ogni
+nome ha una scheda in =cartone-settings=:
+
+| parola   | che cosa                                                     |
+|----------+--------------------------------------------------------------|
+| =:wants= | che valore vuole, a parole                                   |
+| =:check= | che cosa non va in un valore, vista l'unità                   |
+| =:lower= | dove va: campi del container, del pod, risorse accanto       |
+| =:lift=  | come si rilegge da lì                                        |
+
+Le letture scorrono le schede e non ne conoscono nessuna: il campo che il
+cluster rifiuta torna alla sua parola perché la scheda che lo scrive si
+trova abbassandola. Una scheda nuova non tocca altri file. Due leggi: ciò
+che si abbassa si rilegge uguale, e due schede non scrivono lo stesso
+campo. Ciò che è comune a più unità o cambia con l'ambiente non è affare
+delle schede: è una funzione di Lisp che dà il termine.
 
 * Gli errori
 
@@ -76,6 +99,8 @@ uno, lo dà come valore (=:fix=, applicato da =cartone-mend=).
 | =twice=        | due parti o porte        | —                                |
 | =bad-image=    | un'unità                 | —                                |
 | =bad-replicas= | un'unità                 | —                                |
+| =no-setting=   | una parola dell'unità    | la parola più vicina, nel testo  |
+| =bad-setting=  | il valore di una parola  | —                                |
 | =no-protocol=  | una porta                | il più vicino, detto nel testo   |
 | =not-a-wire=   | un filo                  | —                                |
 | =no-part=      | un estremo               | la parte più vicina              |
@@ -101,7 +126,8 @@ termine (l'immagine dell'unità, con il suo valore).
 * Il piano
 
 Applica ciò che è nuovo o cambiato per strati, aspetta i carichi,
-riavvia i carichi invariati con un filo cambiato, aspetta, cancella ciò
+riavvia i carichi invariati con un filo cambiato, o con ciò che hanno
+accanto cambiato, aspetta, cancella ciò
 che non c'è più e ciò che un elemento cambiato non fa più. È un valore;
 =cartone-perform= è il cluster delle leggi.
 
@@ -120,7 +146,6 @@ genera.
 | punto          | il problema                                             | una strada                              |
 |----------------+---------------------------------------------------------+-----------------------------------------|
 | segreti        | un Secret non si legge da un altro namespace            | il filo genera un riferimento, un controller lo riempie |
-| parametri      | risorse, probe, variabili non sono struttura            | moduli o unificazione sui campi dell'unità |
 | stato          | un nodo con dati non si cancella come gli altri         | un tipo di nodo con storage, e un =delete= che chiede |
 | risorse d'altri | un CRD che offre postgres                              | un'unità =raw=, con interfaccia dichiarata |
 | etichette      | 63 caratteri, e i cammini profondi li superano          | oggi =too-long=; poi un hash del cammino |

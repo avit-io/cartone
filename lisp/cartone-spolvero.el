@@ -9,7 +9,8 @@
 ;;             provides
 ;;   edge      a wire       a ConfigMap that tells the consumer where the provider is, and a
 ;;                          NetworkPolicy that lets it in; to the world, an Ingress
-;;   workload  a node       a Deployment, that reads the bindings of its ports
+;;   workload  a node       a Deployment, that reads the bindings of its ports, with what its
+;;                          settings ask for, in it or beside it (`cartone-setting')
 ;;
 ;; The layer is the order they are applied in, whatever the wiring: an edge needs the address
 ;; of its provider, a workload the bindings of its ports.  A workload knows the names of its
@@ -31,6 +32,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'cartone)
+(require 'cartone-setting)
 (require 'cartone-check)
 (require 'cartone-graph)
 
@@ -65,7 +67,7 @@
 
 (defun cartone--address (node)
   "The element of the address of NODE, if it provides: its Service."
-  (pcase-let ((`(node ,path ,_ ,_ ,provides ,_) node))
+  (pcase-let ((`(node ,path ,_ ,_ ,provides . ,_) node))
     (when provides
       (list 'address path
             (list `((apiVersion . "v1") (kind . "Service")
@@ -84,12 +86,24 @@
   "The name of the binding of PORT, that the node at PATH requires."
   (format "%s-%s" (cartone--leaf path) port))
 
+(defconst cartone-pod-kinds '("Deployment")
+  "The kinds of the resources that run pods: they are waited for and restarted.")
+
+(defun cartone--beside (path resource)
+  "RESOURCE, that a setting wants beside the node at PATH, named and labelled."
+  (let ((meta (append (cartone--meta (cartone--leaf path) (cartone--namespace path) (cartone--selects path))
+                      (alist-get 'metadata resource))))
+    (seq-map (lambda (field) (if (eq (car field) 'metadata) (cons 'metadata meta) field)) resource)))
+
 (defun cartone--workload (node)
-  "The element of the workload of NODE: its Deployment.
-It knows the names of its bindings, which are its ports, and not who feeds them."
-  (pcase-let ((`(node ,path ,image ,replicas ,provides ,requires) node))
+  "The element of the workload of NODE: its Deployment, after what is beside it.
+It knows the names of its bindings, which are its ports, and not who feeds
+them; and where its settings go, not what they are."
+  (pcase-let* ((`(node ,path ,image ,replicas ,provides ,requires ,settings) node)
+               (asked (cartone-lower-settings settings (cartone--leaf path))))
     (list 'workload path
-          (list `((apiVersion . "apps/v1") (kind . "Deployment")
+          `(,@(seq-map (lambda (resource) (cartone--beside path resource)) (plist-get asked :beside))
+            ((apiVersion . "apps/v1") (kind . "Deployment")
                   (metadata . ,(cartone--meta (cartone--leaf path) (cartone--namespace path)
                                               (cartone--selects path)))
                   (spec . ((replicas . ,replicas)
@@ -111,7 +125,9 @@ It knows the names of its bindings, which are its ports, and not who feeds them.
                                                               (seq-map (pcase-lambda (`(,port ,_))
                                                                          `((configMapRef
                                                                             . ((name . ,(cartone--binding-name path port))))))
-                                                                       requires))))))]))))))))))))
+                                                                       requires)))))
+                                        ,@(plist-get asked :container))])
+                                   ,@(plist-get asked :pod))))))))))))
 
 (defun cartone--edge-labels (provider consumer protocol)
   "The labels of the resources of the edge from PROVIDER to CONSUMER.
@@ -161,19 +177,15 @@ and the allowance for the namespace of the ingress."
                                     `[((namespaceSelector
                                         . ((matchLabels . ((kubernetes.io/metadata.name . ,cartone-ingress-namespace))))))]
                                     labels))
-            (let ((key (upcase (symbol-name cport))))
-              (list `((apiVersion . "v1") (kind . "ConfigMap")
+            (list `((apiVersion . "v1") (kind . "ConfigMap")
                       (metadata . ,(cartone--meta (cartone--binding-name cpath cport)
                                                   (cartone--namespace cpath) labels))
-                      (data . ((,(intern (concat key "_HOST")) . ,host)
-                               (,(intern (concat key "_PORT")) . ,(number-to-string number))
-                               ,@(and (eq protocol 'http)
-                                      `((,(intern (concat key "_URL")) . ,(format "http://%s:%s" host number)))))))
+                      (data . ,(cartone-binding cport protocol host number)))
                     (cartone--allow provider (format "%s.%s" (cartone--dotted cpath) cport)
                                     `[((namespaceSelector
                                         . ((matchLabels . ((kubernetes.io/metadata.name . ,(cartone--namespace cpath))))))
                                        (podSelector . ((matchLabels . ,(cartone--selects cpath)))))]
-                                    labels)))))))
+                                    labels))))))
 
 (defun cartone-elements (graph)
   "The elements of GRAPH, in the order they can be applied.
@@ -201,7 +213,7 @@ They are problems in the words of the term."
                                       :why "It is the path of the box, joined with hyphens: shorter names on the path make it shorter."))))
                boundaries)
      (seq-mapcat
-      (pcase-lambda (`(node ,path ,_ ,_ ,provides ,_))
+      (pcase-lambda (`(node ,path ,_ ,_ ,provides . ,_))
         (append
          (let ((label (cartone--dotted path)))
            (when (> (length label) 63)
@@ -259,7 +271,11 @@ It reads the fields that Kubernetes reads, not a copy of the graph."
       (lambda (deployment)
         (let* ((path (cartone--path (cartone--label deployment 'cartone.avit.io/node)))
                (spec (alist-get 'spec deployment))
-               (container (aref (alist-get 'containers (alist-get 'spec (alist-get 'template spec))) 0))
+               (pod (alist-get 'spec (alist-get 'template spec)))
+               (container (aref (alist-get 'containers pod) 0))
+               (beside (lambda (kind)
+                         (seq-find (lambda (r) (equal (cartone--label r 'cartone.avit.io/node) (cartone--dotted path)))
+                                   (cartone--of-kind kind resources))))
                (service (seq-find (lambda (s) (equal (cartone--label s 'cartone.avit.io/node)
                                                      (cartone--dotted path)))
                                   services)))
@@ -281,7 +297,8 @@ It reads the fields that Kubernetes reads, not a copy of the graph."
                                                                  maps))))
                              (list (intern (cartone--label binding 'cartone.avit.io/consumer-port))
                                    (intern (cartone--label binding 'cartone.avit.io/protocol)))))
-                         (alist-get 'envFrom container)))))
+                         (alist-get 'envFrom container))
+                (cartone-lift-settings container pod beside))))
       (cartone--of-kind "Deployment" resources))
      (seq-map (lambda (r)
                 (list 'edge

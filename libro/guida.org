@@ -43,6 +43,122 @@ Una scatola può offrire ciò che chiede: =((self db) (self db2))=, con
 Ciò che il sistema, la scatola in cima, offre va al mondo: un Ingress e
 la NetworkPolicy che fa entrare dal namespace =ingress= (capitolo 3).
 
+* Ciò che un'unità vuole per sé
+
+Il cablaggio dice chi parla con chi. Il resto del carico è suo, e si
+scrive nell'unità, una parola per cosa:
+
+| parola       | che cosa                                                        |
+|--------------+-----------------------------------------------------------------|
+| =:env=       | variabili: =((LOG_LEVEL "info"))=                               |
+| =:resources= | richiesta, e limite se c'è: =((memory "128Mi" "256Mi"))=        |
+| =:probes=    | se sta bene: =((readiness http "/ready" :period 10))=           |
+| =:account=   | un'identità sua, con le annotazioni che il cloud legge          |
+| =:user=      | l'utente, che non è root, e nessun privilegio: =1000=           |
+| =:pull=      | i Secret con le credenziali dei registry: =("registry")=        |
+| =:volumes=   | dischi: =((tmp "/tmp" (emptyDir)))=                             |
+| =:grace=     | i secondi per finire da sé: =30=                                |
+
+Un valore sbagliato si dice come ogni altro problema. Una variabile che ne
+copre una di un filo, per esempio, Kubernetes la prende senza dire niente:
+
+#+begin_src emacs-lisp :results output vector
+(require 'cartone-check)
+(princ (cartone-report
+        (cartone-check
+         (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres))
+                        :env '((DB_HOST "localhost"))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+-- a setting that is not right ------------------------------------- api
+
+In the unit api, :env has this:
+
+    (DB_HOST "localhost")
+
+The wire of the port db already tells DB_HOST, and this would hide it.
+
+What :env wants is a list of (VARIABLE VALUE), a symbol and a string:
+((LOG_LEVEL "info")).
+#+end_example
+* Un sistema per più ambienti
+
+Non serve un linguaggio di template: un sistema è un valore, e una
+funzione lo dà. Ciò che cambia da un ambiente all'altro è il suo
+argomento; ciò che è comune a tante unità, una funzione che chiama
+=cartone-unit*= con altre parole. Di una parola data due volte vale la
+prima, quindi ciò che è comune si scrive in fondo.
+
+#+begin_src emacs-lisp :results output vector
+(require 'cartone-spolvero)
+
+(defun guida-service (name &rest words)
+  "Un'unità con ciò che tutte hanno, se WORDS non dice altro."
+  (apply #'cartone-unit* name
+         (append words '(:grace 30 :resources ((memory "128Mi"))))))
+
+(defun guida-shop (env)
+  "Il negozio in ENV, un plist."
+  (cartone-box* 'shop
+    :parts (list (guida-service 'worker
+                   :image (format "shop/worker:%s" (plist-get env :version))
+                   :replicas (plist-get env :replicas)
+                   :env `((ENVIRONMENT ,(plist-get env :name)))))))
+
+(princ (cartone-yaml
+        (seq-filter (lambda (r) (equal (alist-get 'kind r) "Deployment"))
+                    (cartone-spolvero
+                     (cartone-graph (guida-shop '(:name "staging" :version "1.4" :replicas 1)))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: shop
+  labels:
+    cartone.avit.io/node: shop.worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      cartone.avit.io/node: shop.worker
+  template:
+    metadata:
+      labels:
+        cartone.avit.io/node: shop.worker
+    spec:
+      containers:
+      - name: worker
+        image: shop/worker:1.4
+        env:
+        - name: ENVIRONMENT
+          value: staging
+        resources:
+          requests:
+            memory: "128Mi"
+      terminationGracePeriodSeconds: 30
+#+end_example
+* Un'impostazione nuova
+
+Le impostazioni sono schede, e nessun altro file le conosce per nome: una
+scheda dice che valori vuole, come si controllano, dove vanno e come si
+rileggono, e controllo, spolvero, ritorno ed errori del cluster la usano
+da sé. Si aggiunge anche da fuori:
+
+#+begin_src emacs-lisp :eval no
+(cartone-defsetting 'host
+  :wants "the name of the pod on the network, a string"
+  :check (lambda (value _unit) (unless (stringp value) (list (list value nil))))
+  :lower (lambda (value _name) `(:pod ((hostname . ,value))))
+  :lift  (lambda (_container pod _beside)
+           (when-let* ((host (alist-get 'hostname pod))) (list host))))
+#+end_src
+
 * Sapere che cosa non va
 
 =cartone-check= per il cablaggio, =cartone-graph= per un sistema chiuso,

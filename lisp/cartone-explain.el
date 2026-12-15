@@ -54,13 +54,30 @@
        (format "the wire from %s, port %s, to %s, port %s"
                (cartone-path-text ppath) pport (cartone-path-text cpath) cport)))))
 
-(defun cartone--field-text (graph element field)
-  "FIELD of a resource of ELEMENT of GRAPH, in the words of the term."
+(defun cartone--setting-text (node ref field)
+  "The setting of NODE that writes FIELD of its resource REF, in words; or nil.
+The cards know where they write, so nothing is said here of any of them."
+  (pcase-let* ((`(node ,path ,_ ,_ ,_ ,_ ,settings) node)
+               (kind (car (split-string ref "/")))
+               (setting
+                (save-match-data
+                  (cl-flet ((at (place field) (cartone-setting-at settings (cartone--leaf path) place field)))
+                    (cond ((not (member kind cartone-pod-kinds)) (at :beside kind))
+                          ((string-match "\\`spec\\.template\\.spec\\.containers\\[0\\]\\.\\([A-Za-z]+\\)" field)
+                           (at :container (intern (match-string 1 field))))
+                          ((string-match "\\`spec\\.template\\.spec\\.\\([A-Za-z]+\\)" field)
+                           (at :pod (intern (match-string 1 field)))))))))
+    (and setting (format "the word :%s of the unit (%s)" setting field))))
+
+(defun cartone--field-text (graph element ref field)
+  "FIELD of the resource REF of ELEMENT of GRAPH, in the words of the term."
   (let* ((path (cartone--element-path element))
          (node (and path (cartone-node graph path)))
-         (provides (nth 4 node)))
+         (provides (nth 4 node))
+         (setting (and (eq (car element) 'workload) (cartone--setting-text node ref field))))
     (cl-flet ((nth-port (index) (car (nth (string-to-number index) provides))))
       (cond
+       (setting)
        ((string-match "containers\\[0\\]\\.image\\'" field)
         (format "the image of the unit, %S" (nth 2 node)))
        ((string-match "containers\\[0\\]\\.ports\\[\\([0-9]+\\)\\]" field)
@@ -81,12 +98,9 @@
 Each is (VARIABLES FROM CONFIGMAP)."
   (seq-keep (pcase-lambda (`(edge (,ppath ,pport) (,cpath ,cport) ,protocol))
               (when (equal cpath path)
-                (let ((key (upcase (symbol-name cport))))
-                  (list (string-join (append (list (concat key "_HOST") (concat key "_PORT"))
-                                             (and (eq protocol 'http) (list (concat key "_URL"))))
-                                     ", ")
-                        (format "%s, port %s" (cartone-path-text ppath) pport)
-                        (format "ConfigMap %s/%s" (cartone--namespace path) (cartone--binding-name path cport))))))
+                (list (mapconcat (lambda (told) (symbol-name (car told))) (cartone-binding cport protocol "" 0) ", ")
+                      (format "%s, port %s" (cartone-path-text ppath) pport)
+                      (format "ConfigMap %s/%s" (cartone--namespace path) (cartone--binding-name path cport)))))
             (nth 2 graph)))
 
 (defun cartone-explain (graph event)
@@ -104,7 +118,7 @@ commentary of this file."
           :ref ref :what (cartone--element-text graph element)
           :reason (alist-get 'reason status) :message (alist-get 'message status)
           :causes (seq-map (lambda (cause)
-                             (list (cartone--field-text graph element (or (alist-get 'field cause) ""))
+                             (list (cartone--field-text graph element ref (or (alist-get 'field cause) ""))
                                    (alist-get 'message cause)))
                            (alist-get 'causes (alist-get 'details status)))))))
     (`(waiting ,ref ,reason ,message)

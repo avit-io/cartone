@@ -23,6 +23,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'cartone)
+(require 'cartone-setting)
 
 ;;;; Problems
 
@@ -201,6 +202,19 @@ round, nil a wire that is not there.  SEEN are the wires passed."
 
 ;;;; The problems of a term
 
+(defun cartone--setting (path unit setting)
+  "What is wrong with SETTING of UNIT at PATH, as its card says."
+  (pcase-let ((`(,name . ,value) setting))
+    (if (not (assq name cartone-settings))
+        (let ((names (append (seq-map (lambda (word) (intern (substring (symbol-name word) 1))) cartone-unit-words)
+                             (seq-map #'car cartone-settings))))
+          (list (cartone-problem 'no-setting :at path :setting name :names names
+                                 :guess (cartone-guess name names))))
+      (seq-map (pcase-lambda (`(,found ,why))
+                 (cartone-problem 'bad-setting :at path :setting name :found found :why why
+                                  :wants (cartone-setting name :wants)))
+               (funcall (cartone-setting name :check) value unit)))))
+
 (defun cartone--own (path term)
   "What is wrong with the names and the ports of TERM at PATH."
   (let* ((interface (cartone-interface term))
@@ -221,12 +235,13 @@ round, nil a wire that is not there.  SEEN are the wires passed."
                    (cartone-problem 'twice :at path :what 'port :name port)))
                (seq-uniq names))
      (pcase term
-       (`(unit ,_ ,image ,replicas . ,_)
+       (`(unit ,_ ,image ,replicas ,_ ,_ ,settings)
         (append
          (unless (and (stringp image) (string-match-p "\\`[^[:space:]]+\\'" image))
            (list (cartone-problem 'bad-image :at path :image image)))
          (unless (natnump replicas)
-           (list (cartone-problem 'bad-replicas :at path :replicas replicas))))))
+           (list (cartone-problem 'bad-replicas :at path :replicas replicas)))
+         (seq-mapcat (lambda (setting) (cartone--setting path term setting)) settings))))
      (seq-keep (pcase-lambda (`(,port ,protocol . ,_))
                  (unless (memq protocol cartone-protocols)
                    (cartone-problem 'no-protocol :at path :port port :protocol protocol
@@ -391,6 +406,18 @@ A title with its place, then what is wrong and what to do."
 (cartone-deftext bad-replicas "not a number of replicas" (at replicas)
   (format "The unit %s has %S replicas. Replicas are 0 or more: 0 keeps the unit, with no pod."
           (cartone-path-text at) replicas))
+
+(cartone-deftext no-setting "no such word" (at setting names guess)
+  (format "The unit %s has the word :%s, which a unit does not have. Its words are %s."
+          (cartone-path-text at) setting
+          (cartone--list (seq-map (lambda (name) (format ":%s" name)) names)))
+  (and guess (format "Did you mean :%s?" guess)))
+
+(cartone-deftext bad-setting "a setting that is not right" (at setting found why wants)
+  (format "In the unit %s, :%s has this:" (cartone-path-text at) setting)
+  (list 'code found)
+  why
+  (format "What :%s wants is %s." setting wants))
 
 (cartone-deftext no-protocol "no such protocol" (at port protocol guess)
   (format "The port %s of %s speaks %s, which is not a protocol. The protocols are %s."

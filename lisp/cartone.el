@@ -34,10 +34,20 @@
   "The protocols a port may speak.
 A binding carries HOST and PORT, and for http a URL too.")
 
-(defun cartone-unit (name image replicas provides requires)
+(defun cartone-binding (port protocol host number)
+  "What the wire that feeds PORT tells its consumer, as variables.
+The provider speaks PROTOCOL, at HOST and NUMBER."
+  (let ((variable (lambda (what) (intern (format "%s_%s" (upcase (symbol-name port)) what)))))
+    `((,(funcall variable "HOST") . ,host)
+      (,(funcall variable "PORT") . ,(number-to-string number))
+      ,@(and (eq protocol 'http)
+             `((,(funcall variable "URL") . ,(format "http://%s:%s" host number)))))))
+
+(defun cartone-unit (name image replicas provides requires settings)
   "The unit NAME: a workload of IMAGE, in REPLICAS.
-PROVIDES are (PORT PROTOCOL NUMBER), REQUIRES (PORT PROTOCOL)."
-  (list 'unit name image replicas provides requires))
+PROVIDES are (PORT PROTOCOL NUMBER), REQUIRES (PORT PROTOCOL), and SETTINGS
+\(SETTING . VALUE), what it asks for itself: see `cartone-settings'."
+  (list 'unit name image replicas provides requires settings))
 
 (defun cartone-box (name provides requires parts wires)
   "The box NAME: PARTS and the WIRES between them.
@@ -47,14 +57,29 @@ PROVIDES and REQUIRES are (PORT PROTOCOL); a wire is (SOURCE SINK)."
 
 (defconst cartone-term
   (sinopia-data 'cartone-term
-                '((unit name image replicas provides requires)
+                '((unit name image replicas provides requires settings)
                   (box name provides requires parts wires))
                 (list #'cartone-unit #'cartone-box))
   "The card of the terms: a unit or a box.")
 
-(cl-defun cartone-unit* (name &key image (replicas 1) provides requires)
-  "The unit NAME, with words: :image, :replicas, :provides, :requires."
-  (cartone-unit name image replicas provides requires))
+(defconst cartone-unit-words '(:image :replicas :provides :requires)
+  "The words of a unit that are not settings.")
+
+(defun cartone-unit* (name &rest words)
+  "The unit NAME, with WORDS: :image, :replicas, :provides, :requires.
+Any other word is a setting: :env, :resources and the others of
+`cartone-settings'.  Of a word given twice the first counts, so a function
+may put its own after those it is given, for when they are not."
+  (let (settings)
+    (cl-loop for (word value) on words by #'cddr
+             unless (keywordp word) do (error "Not a word of the unit %s: %S" name word)
+             unless (memq word cartone-unit-words)
+             do (let ((setting (intern (substring (symbol-name word) 1))))
+                  (unless (assq setting settings) (push (cons setting value) settings))))
+    (cartone-unit name (plist-get words :image)
+                  (if (plist-member words :replicas) (plist-get words :replicas) 1)
+                  (plist-get words :provides) (plist-get words :requires)
+                  (nreverse settings))))
 
 (cl-defun cartone-box* (name &key provides requires parts wires)
   "The box NAME, with words: :provides, :requires, :parts, :wires."
@@ -68,7 +93,7 @@ PROVIDES and REQUIRES are (PORT PROTOCOL); a wire is (SOURCE SINK)."
   "The interface of TERM: (PROVIDES . REQUIRES).
 Each is a list of (PORT PROTOCOL)."
   (pcase term
-    (`(unit ,_ ,_ ,_ ,provides ,requires)
+    (`(unit ,_ ,_ ,_ ,provides ,requires ,_)
      (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides)
            requires))
     (`(box ,_ ,provides ,requires ,_ ,_) (cons provides requires))))
@@ -177,13 +202,18 @@ read flat (`cartone-flat'): the wiring is associative."
 INDENT is the column it starts at, for the lines after the first."
   (let* ((indent (or indent 0))
          (pad (make-string (+ indent 2) ?\s))
-         (quoted (lambda (value) (concat "'" (prin1-to-string value)))))
+         (quoted (lambda (value)
+                   (concat (if (and value (or (consp value) (symbolp value))) "'" "")
+                           (prin1-to-string value)))))
     (pcase term
-      (`(unit ,name ,image ,replicas ,provides ,requires)
+      (`(unit ,name ,image ,replicas ,provides ,requires ,settings)
        (concat (format "(cartone-unit* '%s :image %S" name image)
                (if (eql replicas 1) "" (format " :replicas %s" replicas))
                (if provides (format "\n%s:provides %s" pad (funcall quoted provides)) "")
                (if requires (format "\n%s:requires %s" pad (funcall quoted requires)) "")
+               (mapconcat (pcase-lambda (`(,setting . ,value))
+                            (format "\n%s:%s %s" pad setting (funcall quoted value)))
+                          settings "")
                ")"))
       (`(box ,name ,provides ,requires ,parts ,wires)
        (let ((list-pad (make-string (+ indent 15) ?\s))

@@ -11,10 +11,10 @@ commit, con le leggi che reggono e il libro aggiornato.
 |-----------------------------------------------------------+-----------------------------------------------+------|
 | immagine, repliche fisse, porta, Service                  | c'è                                           | —    |
 | un servizio ne chiama un altro                            | c'è: un filo                                  | —    |
-| ambienti diversi                                          | c'è: una funzione che dà il termine           | 1, la guida |
-| variabili d'ambiente, cpu e memoria                       | manca                                         | 1    |
-| ServiceAccount con identità cloud                         | manca                                         | 1    |
-| registry, probe, utente non root, volumi, chiusura        | manca                                         | 1    |
+| ambienti diversi                                          | c'è: una funzione che dà il termine           | —    |
+| variabili d'ambiente, cpu e memoria                       | c'è                                          | 1    |
+| ServiceAccount con identità cloud                         | c'è                                          | 1    |
+| registry, probe, utente non root, volumi, chiusura        | c'è                                          | 1    |
 | autoscaling                                               | manca                                         | 2    |
 | metriche raccolte da fuori                                | manca, e la NetworkPolicy le blocca           | 2    |
 | CRD, risorse d'altri, database gestiti                    | manca                                         | 3    |
@@ -32,18 +32,18 @@ vuole anche la 4.
 - [X] Gli a capo e le tabulazioni in una stringa con il loro escape.
 - [X] =t= e =:false= come =true= e =false=.
 
-* TODO Fase 1: ciò che sta dentro il carico
+* DONE Fase 1: ciò che sta dentro il carico
 
-- [ ] =unit= prende un campo =settings=, un alist, nil di norma; in =cartone-unit*=
+- [X] =unit= prende un campo =settings=, un alist, nil di norma; in =cartone-unit*=
   le parole =:env :resources :probes :account :pull :user :volumes :grace=.
-- [ ] Tutti i pattern su =unit= e =node=: interfaccia, sorgente, grafo, controllo,
+- [X] Tutti i pattern su =unit= e =node=: interfaccia, sorgente, grafo, controllo,
   spolvero, ritorno, e il generatore dei test.
-- [ ] Problemi: impostazione sconosciuta, con la più vicina; valore sbagliato;
+- [X] Problemi: impostazione sconosciuta, con la più vicina; valore sbagliato;
   variabile che ne copre una di un filo (=DB_HOST=).
-- [ ] =:account= fa un ServiceAccount con le annotazioni date; =:user= il
+- [X] =:account= fa un ServiceAccount con le annotazioni date; =:user= il
   securityContext ristretto, completo.
-- [ ] =cartone-explain= dice i campi nuovi nelle parole del termine.
-- [ ] Nella guida, «Un sistema per più ambienti»: una funzione =(shop env)=.
+- [X] =cartone-explain= dice i campi nuovi nelle parole del termine.
+- [X] Nella guida, «Un sistema per più ambienti»: una funzione =(shop env)=.
 
 * TODO Fase 2: repliche elastiche e metriche
 

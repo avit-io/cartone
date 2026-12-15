@@ -30,6 +30,27 @@
       (setq state (logand (+ (* state 6364136223846793005) 1442695040888963407) (1- (ash 1 60))))
       (% (ash state -24) n))))
 
+(defconst cartone-test--setting-samples
+  `((env ,(lambda (_) '((LEVEL "on") (TEXT "a\nb"))) ,(lambda (_) nil))
+    (resources ,(lambda (_) '((memory "128Mi" "1Gi") (cpu "100m"))) ,(lambda (_) '((cpu "0.5"))))
+    (probes ,(lambda (provides)
+               (seq-mapn (lambda (kind port)
+                           (append (list kind (car port)) (and (eq (cadr port) 'http) '("/ready")) '(:period 5 :failures 2)))
+                         '(readiness startup) provides)))
+    (account ,(lambda (_) '((cloud.example/role "reader"))) ,(lambda (_) nil))
+    (user ,(lambda (_) 1000))
+    (pull ,(lambda (_) '("registry" "mirror.eu")))
+    (volumes ,(lambda (_) '((shm "/dev/shm" (emptyDir (medium . "Memory"))) (tmp "/tmp" (emptyDir)))))
+    (grace ,(lambda (_) 30) ,(lambda (_) 0)))
+  "For each setting, the functions that make a value of it, from the ports provided.")
+
+(defun cartone-test--settings (pick provides)
+  "Settings that PICK chooses, in any order, for a unit that provides PROVIDES."
+  (let ((chosen (seq-filter (lambda (_) (= 0 (funcall pick 3))) cartone-test--setting-samples)))
+    (seq-map (pcase-lambda (`(,name . ,makers))
+               (cons name (funcall (nth (funcall pick (length makers)) makers) provides)))
+             (if (= 0 (funcall pick 2)) chosen (reverse chosen)))))
+
 (defun cartone-test--system (seed size)
   "A system chosen by SEED, of SIZE: well wired, and closed, by construction.
 A part is wired to a source of its protocol inside, or to a port that its box
@@ -44,8 +65,9 @@ the system requires is fed by units beside it, in the box top."
                                         (and number (list (+ 8000 i)))))
                     (number-sequence 0 (1- count))))
          (unit (name)
-           (cartone-unit name "img:1" (1+ (funcall pick 3)) (ports "a" (funcall pick 3) t)
-                         (ports "r" (funcall pick 3))))
+           (let ((provides (ports "a" (funcall pick 3) t)))
+             (cartone-unit name "img:1" (1+ (funcall pick 3)) provides (ports "r" (funcall pick 3))
+                           (cartone-test--settings pick provides))))
          (part (name depth) (if (or (<= depth 0) (chance 2)) (unit name) (box name depth)))
          (box (name depth)
            (let* ((parts (seq-map (lambda (i) (part (intern (format "p%d" i)) (1- depth)))
@@ -58,9 +80,16 @@ the system requires is fed by units beside it, in the box top."
                   requires provides wires)
              (dolist (p parts)
                (pcase-dolist (`(,port ,proto) (cdr (cartone-interface p)))
-                 (let ((inside (seq-filter (lambda (s) (and (eq (cadr s) proto)
-                                                            (not (eq (caar s) (cartone-name p)))))
-                                           sources))
+                 (let ((inside (seq-filter
+                                (lambda (s)
+                                  (let ((from (seq-find (lambda (q) (eq (cartone-name q) (caar s))) parts)))
+                                    (and (eq (cadr s) proto)
+                                         (not (eq from p))
+                                         ;; What a part passes on feeds only the parts after it:
+                                         ;; so no wires go round.
+                                         (or (not (assq (cadar s) (cartone-passes from)))
+                                             (memq p (memq from parts))))))
+                                sources))
                        (outside (seq-filter (lambda (r) (eq (cadr r) proto)) requires))
                        (sink (list (cartone-name p) port)))
                    (cond ((and inside (not (chance 3)))
@@ -89,7 +118,7 @@ the system requires is fed by units beside it, in the box top."
          (cons system
                (seq-map-indexed (pcase-lambda (`(,_ ,proto) i)
                                   (cartone-unit (intern (format "f%d" i)) "feed:1" 1
-                                                (list (list 'a proto 9000)) nil))
+                                                (list (list 'a proto 9000)) nil nil))
                                 (cdr interface)))
          (append
           (seq-map (pcase-lambda (`(,port ,_)) (list (list 'sys port) (list 'self port)))
@@ -148,7 +177,7 @@ the system requires is fed by units beside it, in the box top."
                     (list (seq-map
                            (lambda (p)
                              (if (not (eq p part)) p
-                               (pcase-let ((`(unit ,n ,i ,r ,provides ,requires) p))
+                               (pcase-let ((`(unit ,n ,i ,r ,provides ,requires ,settings) p))
                                  (cartone-unit n i r provides
                                                (seq-map (pcase-lambda (`(,port ,proto))
                                                           (list port
@@ -156,7 +185,8 @@ the system requires is fed by units beside it, in the box top."
                                                                     (or (cadr (memq proto cartone-protocols))
                                                                         (car cartone-protocols))
                                                                   proto)))
-                                                        requires)))))
+                                                        requires)
+                                               settings))))
                            (nth 4 box))
                           (nth 5 box))))))))))))
 
@@ -398,6 +428,93 @@ A system without wires is not broken: HOW is none."
 (ert-deftest cartone-a-stranger-is-said-so ()
   (should (eq (car (cartone-explain (cartone-graph shop-v1) '(refused "Deployment/x/y" ((reason . "AlreadyExists")))))
               'stranger)))
+
+;;;; The settings
+
+(defun cartone-test--unit (&rest words)
+  "A system of one unit, api, with WORDS."
+  (cartone-box* 'shop :provides '((www http)) :wires '(((pg sql) (api db)) ((api http) (self www)))
+                :parts (list (cartone-unit* 'pg :image "postgres:16" :provides '((sql postgres 5432)))
+                             (apply #'cartone-unit* 'api :image "shop/api:1" :provides '((http http 8080))
+                                    :requires '((db postgres)) words))))
+
+(ert-deftest cartone-every-setting-is-tried ()
+  "A setting without samples would pass the laws without being seen."
+  (should (equal (seq-map #'car cartone-settings) (seq-map #'car cartone-test--setting-samples))))
+
+(ert-deftest cartone-settings-write-different-fields ()
+  (let* ((provides '((h http 80) (p postgres 81)))
+         (lowered (seq-map (pcase-lambda (`(,name ,make . ,_)) (cartone-lower-settings (list (cons name (funcall make provides))) "x"))
+                           cartone-test--setting-samples)))
+    (dolist (place '(:container :pod))
+      (let ((fields (append '(name image ports envFrom containers)
+                            (seq-mapcat (lambda (l) (seq-map #'car (plist-get l place))) lowered))))
+        (should (equal fields (seq-uniq fields)))))))
+
+(ert-deftest cartone-bad-settings ()
+  "Each has one problem, about what is wrong in it."
+  (pcase-dolist (`(,word ,value ,found)
+                 '((:env ((A 1)) (A 1)) (:env 3 3) (:env ((A "1") (A "2")) (A "2")) (:env ((DB_HOST "x")) (DB_HOST "x"))
+                   (:env ((A "1") . B) ((A "1") . B))
+                   (:resources ((cpu "a lot")) (cpu "a lot")) (:resources ((memory "1K")) (memory "1K"))
+                   (:resources ((cpu 1)) (cpu 1))
+                   (:probes ((ready http "/")) (ready http "/")) (:probes ((readiness web "/")) (readiness web "/"))
+                   (:probes ((readiness http)) (readiness http))
+                   (:probes ((liveness http "/" :every 3)) (liveness http "/" :every 3))
+                   (:account ((role 3)) (role 3)) (:user 0 0) (:user "app" "app") (:pull "reg" "reg") (:pull ("Reg") "Reg")
+                   (:volumes ((tmp "tmp" (emptyDir))) (tmp "tmp" (emptyDir)))
+                   (:volumes ((a "/t" (emptyDir)) (b "/t" (emptyDir))) (b "/t" (emptyDir)))
+                   (:grace -1 -1)))
+    (let ((problems (cartone-check (cartone-test--unit word value))))
+      (should (equal (list word (seq-map (lambda (p) (list (car p) (cartone-problem-get p :found))) problems))
+                     (list word (list (list 'bad-setting found)))))
+      (should (stringp (cartone-report problems))))))
+
+(ert-deftest cartone-a-probe-of-what-has-no-paths ()
+  (let ((pg (lambda (probe) (cartone-check (cartone-unit* 'pg :image "postgres:16" :provides '((sql postgres 5432))
+                                                          :probes (list probe))))))
+    (should-not (funcall pg '(readiness sql :period 5)))
+    (should (eq (caar (funcall pg '(readiness sql "/"))) 'bad-setting))))
+
+(ert-deftest cartone-a-word-that-is-not-there ()
+  (let ((problems (cartone-check (cartone-test--unit :enw nil))))
+    (should (equal (seq-map (lambda (p) (list (car p) (cartone-problem-get p :guess))) problems)
+                   '((no-setting env))))))
+
+(ert-deftest cartone-the-first-word-counts ()
+  (should (equal (cartone-unit* 'a :image "a:1" :grace 5 :grace 30 :image "b:1")
+                 (cartone-unit* 'a :image "a:1" :grace 5))))
+
+(ert-deftest cartone-a-setting-from-outside ()
+  "A card is all that a setting is: the readings need no more."
+  (let ((cartone-settings (copy-alist cartone-settings)))
+    (cartone-defsetting 'host :wants "a name" :check (lambda (v _) (unless (stringp v) (list (list v nil))))
+                        :lower (lambda (v _) `(:pod ((hostname . ,v))))
+                        :lift (lambda (_ pod _) (when-let* ((v (alist-get 'hostname pod))) (list v))))
+    (let* ((graph (cartone-graph (cartone-test--unit :host "one")))
+           (resources (cartone-spolvero graph)))
+      (should (eq (caar (cartone-check (cartone-test--unit :host 1))) 'bad-setting))
+      (should (string-search "hostname: one" (cartone-yaml resources)))
+      (should (equal (cartone-graph-canonical (cartone-lift resources)) (cartone-graph-canonical graph)))))
+  (should-not (assq 'host cartone-settings)))
+
+(ert-deftest cartone-a-refused-setting-is-said-by-its-word ()
+  (let ((graph (cartone-graph (cartone-test--unit :resources '((cpu "2" "1")) :grace 5 :account nil))))
+    (pcase-dolist (`(,ref ,field ,word)
+                   '(("Deployment/shop/api" "spec.template.spec.containers[0].resources.requests" ":resources")
+                     ("Deployment/shop/api" "spec.template.spec.terminationGracePeriodSeconds" ":grace")
+                     ("ServiceAccount/shop/api" "metadata.annotations" ":account")
+                     ("Deployment/shop/api" "spec.template.spec.containers[0].image" "the image of the unit")))
+      (should (string-search word (cartone-text (cartone-explain graph `(refused ,ref ((reason . "Invalid") (message . "no")
+                                                                                       (details (causes ((field . ,field) (message . "no")))))))))))))
+
+(ert-deftest cartone-the-plan-restarts-for-the-account ()
+  "The account changes and the Deployment does not: its pods are to be started again."
+  (let ((graph (lambda (role) (cartone-graph (cartone-test--unit :account `((cloud.example/role ,role)))))))
+    (should (equal (seq-map (lambda (step) (list (car step) (cadr step)))
+                            (cartone-plan (funcall graph "reader") (funcall graph "writer")))
+                   '((apply ("ServiceAccount/shop/api" "Deployment/shop/api"))
+                     (restart ("Deployment/shop/api")) (wait ("Deployment/shop/api")))))))
 
 ;;;; The YAML
 

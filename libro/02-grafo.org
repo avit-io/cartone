@@ -30,10 +30,10 @@ chi offre alla porta di chi chiede, e le scatole restano come confini.
 
 #+RESULTS:
 #+begin_example
-(node (shop pg) "postgres:16" 1 ((sql postgres 5432)) nil)
-(node (shop web) "shop/web:1.4" 3 ((http http 8080)) ((pay http)))
-(node (shop payments api) "pay/api:2.1" 2 ((http http 8080)) ((db postgres)))
-(node (shop payments worker) "pay/worker:2.1" 1 nil ((db postgres)))
+(node (shop pg) "postgres:16" 1 ((sql postgres 5432)) nil nil)
+(node (shop web) "shop/web:1.4" 3 ((http http 8080)) ((pay http)) nil)
+(node (shop payments api) "pay/api:2.1" 2 ((http http 8080)) ((db postgres)) nil)
+(node (shop payments worker) "pay/worker:2.1" 1 nil ((db postgres)) nil)
 (edge ((shop pg) sql) ((shop payments api) db) postgres)
 (edge ((shop pg) sql) ((shop payments worker) db) postgres)
 (edge ((shop payments api) http) ((shop web) pay) http)

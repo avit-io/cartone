@@ -79,6 +79,7 @@ che cosa scrivere, caso per caso, lo dice [la guida](libro/guida.org).
 | modulo              | che cosa                                                           |
 |---------------------|--------------------------------------------------------------------|
 | `cartone`           | i termini, l'interfaccia, il fold, `cartone-inline`, `cartone-source` |
+| `cartone-setting`   | ciò che un'unità vuole per sé, a schede: ambiente, risorse, probe, identità |
 | `cartone-check`     | i problemi come valori, il loro testo, il rimedio                  |
 | `cartone-graph`     | il grafo di un sistema                                             |
 | `cartone-spolvero`  | le risorse per elementi, i limiti di Kubernetes, lift, raggiungibilità, YAML, Mermaid |
