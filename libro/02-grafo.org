@@ -5,11 +5,12 @@
 
 Un termine ha molte letture, e ciascuna è un'algebra data a un fold:
 una funzione per l'unità, una per la scatola, che riceve le letture delle
-sue parti.
+sue parti, e una per ciò che non è nostro, il /raw/ (nella [[file:guida.org][guida]]).
 
 #+begin_src emacs-lisp
 (cartone-fold (lambda (path _) (list (cartone-path-text path)))
               (lambda (_ _ parts) (seq-mapcat #'cdr parts))
+              (lambda (_ _) nil)
               shop-v1)
 #+end_src
 

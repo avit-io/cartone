@@ -4,11 +4,12 @@
 * Per elementi
 
 Ogni risorsa nasce da un elemento solo del grafo, e ogni elemento sta in
-uno di quattro strati:
+uno di cinque strati:
 
 | strato   | elemento          | risorse                                                     |
 |----------+-------------------+-------------------------------------------------------------|
 | confine  | una scatola       | un Namespace, e una NetworkPolicy che non fa entrare nessuno |
+| raw      | ciò che non è nostro | le sue risorse, come sono date (nella guida)             |
 | indirizzo | un nodo che offre | un Service, una porta per ogni porta offerta                |
 | filo     | un arco           | una ConfigMap per chi chiede, una NetworkPolicy per chi offre; verso il mondo un Ingress |
 | carico   | un nodo           | un Deployment, che legge i collegamenti delle sue porte     |

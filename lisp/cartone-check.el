@@ -202,6 +202,41 @@ round, nil a wire that is not there.  SEEN are the wires passed."
 
 ;;;; The problems of a term
 
+(defun cartone--bad-value (value)
+  "What in VALUE, of a resource, is not a value, as (FOUND WHY); or nil."
+  (pcase value
+    ((or 't :false 'nil '(:namespace) `(:name ,(pred symbolp)) (pred stringp) (pred numberp)) nil)
+    ((pred vectorp) (seq-some #'cartone--bad-value value))
+    ((and (pred proper-list-p)
+          (guard (seq-every-p (lambda (field) (and (consp field) (car field) (symbolp (car field)))) value)))
+     (or (seq-some (lambda (field) (cartone--bad-value (cdr field))) value)
+         (let ((fields (seq-map #'car value)))
+           (unless (equal fields (seq-uniq fields)) (list value "It has a field twice.")))))
+    (_ (list value "It is not a value of a resource: a string, a number, t or :false, a vector, or an alist from symbols."))))
+
+(defun cartone--bad-resource (resource)
+  "What is wrong with RESOURCE, as (FOUND WHY); or nil."
+  (or (if (consp resource) (cartone--bad-value resource) (list resource "It is not an alist."))
+      (unless (and (stringp (alist-get 'apiVersion resource)) (stringp (alist-get 'kind resource)))
+        (list resource "It needs an apiVersion and a kind, as strings."))))
+
+(defun cartone--names-said (path box)
+  "What is wrong with the names the raws of BOX, at PATH, say of its units."
+  (let ((units (seq-keep (lambda (part) (and (eq (car part) 'unit) (cartone-name part))) (nth 4 box)))
+        problems)
+    (dolist (part (nth 4 box) (nreverse problems))
+      (pcase part
+        (`(raw ,name ,resources ,_)
+         (when (seq-every-p (lambda (resource) (null (cartone--bad-resource resource))) resources)
+           (cartone-map-names
+            (lambda (said)
+              (unless (memq said units)
+                (push (cartone-problem 'no-unit :at (append path (list name)) :name said :names units
+                                       :guess (cartone-guess said units))
+                      problems))
+              said)
+            resources)))))))
+
 (defun cartone--setting (path unit setting)
   "What is wrong with SETTING of UNIT at PATH, as its card says."
   (pcase-let ((`(,name . ,value) setting))
@@ -220,7 +255,7 @@ round, nil a wire that is not there.  SEEN are the wires passed."
   (let* ((interface (cartone-interface term))
          (ports (append (car interface) (cdr interface)))
          (names (seq-map #'car ports))
-         (what (if (eq (car term) 'unit) 'unit 'box)))
+         (what (car term)))
     (append
      (unless (cartone--word-p (cartone-name term))
        (list (cartone-problem 'bad-name :at path :what what :name (cartone-name term)
@@ -241,7 +276,20 @@ round, nil a wire that is not there.  SEEN are the wires passed."
            (list (cartone-problem 'bad-image :at path :image image)))
          (unless (natnump replicas)
            (list (cartone-problem 'bad-replicas :at path :replicas replicas)))
-         (seq-mapcat (lambda (setting) (cartone--setting path term setting)) settings))))
+         (seq-mapcat (lambda (setting) (cartone--setting path term setting)) settings)))
+       (`(raw ,_ ,resources ,provides)
+        (append
+         (seq-keep (lambda (resource)
+                     (when-let* ((found (cartone--bad-resource resource)))
+                       (cartone-problem 'bad-resource :at path :found (car found) :why (cadr found))))
+                   resources)
+         (seq-keep (lambda (provide)
+                     (pcase provide
+                       (`(,_ ,_ ,(and number (pred integerp)) ,(and host (pred stringp)))
+                        (unless (and (< 0 number 65536) (string-match-p "\\`[^[:space:]/:]+\\'" host))
+                          (cartone-problem 'bad-address :at path :found provide)))
+                       (_ (cartone-problem 'bad-address :at path :found provide))))
+                   provides))))
      (seq-keep (pcase-lambda (`(,port ,protocol . ,_))
                  (unless (memq protocol cartone-protocols)
                    (cartone-problem 'no-protocol :at path :port port :protocol protocol
@@ -260,6 +308,7 @@ round, nil a wire that is not there.  SEEN are the wires passed."
                        ((> (seq-count (lambda (n) (eq n name)) names) 1)
                         (cartone-problem 'twice :at path :what 'part :name name))))
                (seq-uniq names))
+     (cartone--names-said path box)
      (seq-mapcat #'cadr read)
      ;; Each sink, by the wires that mean to feed it.
      (seq-keep
@@ -291,6 +340,7 @@ Each is (KIND :at PATH ...): see `cartone-text' for what they say."
                 (lambda (path box readings)
                   (append (cartone--own path box) (cartone--box path box)
                           (seq-mapcat #'cdr readings)))
+                #'cartone--own
                 term))
 
 (defun cartone-notes (term)
@@ -305,6 +355,7 @@ For now, the sources that feed nothing."
                                     (cartone-problem 'unused :at path :end end :protocol protocol)))
                              (cartone--ends box))
                    (seq-mapcat #'cdr readings)))
+                (lambda (_ _) nil)
                 term))
 
 ;;;; Mending
@@ -406,6 +457,22 @@ A title with its place, then what is wrong and what to do."
 (cartone-deftext bad-replicas "not a number of replicas" (at replicas)
   (format "The unit %s has %S replicas. Replicas are 0 or more: 0 keeps the unit, with no pod."
           (cartone-path-text at) replicas))
+
+(cartone-deftext bad-resource "not a resource" (at found why)
+  (format "A resource of the raw %s has this:" (cartone-path-text at))
+  (list 'code found)
+  why
+  "A resource is an alist, as Kubernetes has it, with vectors for its lists. In the place of a value it may say (:name UNIT), the name of a unit beside it, or (:namespace), the namespace they are in.")
+
+(cartone-deftext bad-address "not an address" (at found)
+  (format "The raw %s provides this:" (cartone-path-text at))
+  (list 'code found)
+  "What a raw provides is elsewhere, so it says where: (PORT PROTOCOL NUMBER HOST), with the host as a string: (sql postgres 5432 \"db.example\").")
+
+(cartone-deftext no-unit "no such unit" (at name names guess)
+  (format "A resource of the raw %s says (:name %s), and there is no unit %s beside it. The units there are %s."
+          (cartone-path-text at) name name (if names (cartone--list names) "none"))
+  (and guess (format "Did you mean %s?" guess)))
 
 (cartone-deftext no-setting "no such word" (at setting names guess)
   (format "The unit %s has the word :%s, which a unit does not have. Its words are %s."

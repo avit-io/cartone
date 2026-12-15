@@ -111,7 +111,7 @@ emacs.pkgs.withPackages (epkgs: [ epkgs.cartone ])
 
 Cartone dà valori e non parla con nessun cluster: chi applica il piano, e porta indietro ciò che
 il cluster risponde, è al bordo, e sarà un oggetto di [Concione](https://github.com/avit-io/concione).
-Un'unità è un Deployment: dati, segreti e risorse d'altri sono fuori, come dice il disegno.
+Un'unità è un Deployment: dati e segreti sono fuori, come dice il disegno.
 
 ## I parenti
 

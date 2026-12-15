@@ -21,7 +21,8 @@ cartone-law-source                 A term written as source and read back is the
 cartone-law-associative            Opening a box changes no node and no edge: the wiring is associative.
 cartone-law-names                  No two resources have one name: names made by parts do not collide.
 cartone-law-reach                  Who may talk to whom, by the NetworkPolicies, is who is wired to whom.
-cartone-law-lift                   The graph is read back from its resources.
+cartone-law-lift                   The graph is read back from its resources, as they can tell it.
+cartone-law-plan-lifted            From what is read back to the graph it came from the plan is empty.
 cartone-law-plan                   The plan from one graph to another brings the resources of the first to those of the second.
 cartone-law-plan-still             From a graph to itself the plan is empty.
 cartone-law-one-cause              A system broken in one way has one problem, and of the kind of the breaking.
@@ -39,7 +40,8 @@ cartone-law-wait-says-the-wires    A unit that waits is said with what it reads 
 - =names=: due risorse non hanno mai lo stesso nome.
 - =reach= lega due letture: le NetworkPolicy, valutate, dicono il
   cablaggio, né più né meno. Ne segue l'incapsulamento.
-- =lift=: il grafo si rilegge dalle risorse.
+- =lift=: il grafo si rilegge dalle risorse, come loro possono dirlo.
+- =plan-lifted=: e ciò basta: da ciò che si rilegge al grafo, il piano è vuoto.
 - =plan= e =plan-still=: il piano porta da un sistema all'altro, e da un
   sistema a sé stesso non fa niente.
 
@@ -72,4 +74,4 @@ costruttore fa è un termine, e scomporlo ridà gli argomenti.
 #+end_src
 
 #+RESULTS:
-: (cartone-term-unit-in cartone-term-unit-beta cartone-term-box-in cartone-term-box-beta cartone-term-eta cartone-term-out)
+: (cartone-term-unit-in cartone-term-unit-beta cartone-term-box-in cartone-term-box-beta cartone-term-raw-in cartone-term-raw-beta cartone-term-eta cartone-term-out)

@@ -66,4 +66,4 @@ la guida dice che cosa scrivere, caso per caso.
 Non è un controller: non gira nel cluster, e non riconcilia. Non è un
 gestore di pacchetti: non c'è un registro di sistemi. E non copre tutto
 Kubernetes: un'unità è un Deployment, e ciò che non è un Deployment
-(dati, segreti, risorse d'altri) è ancora fuori, come dice il [[file:../docs/design.org][disegno]].
+(dati, segreti) è ancora fuori, o è dato com'è, come dice il [[file:../docs/design.org][disegno]].

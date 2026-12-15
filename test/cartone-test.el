@@ -51,6 +51,16 @@
                (cons name (funcall (nth (funcall pick (length makers)) makers) provides)))
              (if (= 0 (funcall pick 2)) chosen (reverse chosen)))))
 
+(defun cartone-test--resources (unit)
+  "Resources for a raw: one in the namespace, one of the cluster, that name UNIT."
+  `(((apiVersion . "cloud.example/v1") (kind . "Record") (spec . ((hosts . ["a.example"]) (proxied . :false))))
+    ((apiVersion . "rbac.authorization.k8s.io/v1") (kind . "ClusterRoleBinding")
+     (metadata . ((labels . ((team . "one"))) (namespace)))
+     (subjects . [((kind . "ServiceAccount") (namespace . (:namespace))
+                   (name . ,(if unit `(:name ,unit) "default")))]))
+    ,@(and unit `(((apiVersion . "v1") (kind . "ConfigMap") (metadata . ((name . "more")))
+                   (data . ((who . (:name ,unit)))))))))
+
 (defun cartone-test--system (seed size)
   "A system chosen by SEED, of SIZE: well wired, and closed, by construction.
 A part is wired to a source of its protocol inside, or to a port that its box
@@ -69,9 +79,15 @@ the system requires is fed by units beside it, in the box top."
              (cartone-unit name "img:1" (1+ (funcall pick 3)) provides (ports "r" (funcall pick 3))
                            (cartone-test--settings pick provides))))
          (part (name depth) (if (or (<= depth 0) (chance 2)) (unit name) (box name depth)))
+         ;; Beside the PARTS, something given as it is, that may name one of the units.
+         (raws (parts)
+           (when (chance 2)
+             (let ((unit (seq-find (lambda (p) (eq (car p) 'unit)) parts)))
+               (list (cartone-raw* 'g0 :resources (cartone-test--resources (and unit (cartone-name unit))))))))
          (box (name depth)
            (let* ((parts (seq-map (lambda (i) (part (intern (format "p%d" i)) (1- depth)))
                                   (number-sequence 0 (funcall pick 3))))
+                  (parts (append parts (raws parts)))
                   (sources (seq-mapcat (lambda (p)
                                          (seq-map (pcase-lambda (`(,port ,proto))
                                                     (list (list (cartone-name p) port) proto))
@@ -112,13 +128,18 @@ the system requires is fed by units beside it, in the box top."
                  (push (list (list 'self (car r)) (list 'self a)) wires)))
              (cartone-box name (reverse provides) (reverse requires) parts (reverse wires)))))
       (let* ((system (box 'sys (max 1 (min 3 (/ (1+ size) 4)))))
-             (interface (cartone-interface system)))
+             (interface (cartone-interface system))
+             (passed (seq-map #'cdr (cartone-passes system))))
         (cartone-box
          'top (car interface) nil
          (cons system
-               (seq-map-indexed (pcase-lambda (`(,_ ,proto) i)
-                                  (cartone-unit (intern (format "f%d" i)) "feed:1" 1
-                                                (list (list 'a proto 9000)) nil nil))
+               (seq-map-indexed (pcase-lambda (`(,port ,proto) i)
+                                  (let ((name (intern (format "f%d" i))))
+                                    ;; What the system passes on to the world cannot come from a raw.
+                                    (if (or (memq port passed) (chance 2))
+                                        (cartone-unit name "feed:1" 1 (list (list 'a proto 9000)) nil nil)
+                                      (cartone-raw name (and (chance 2) (cartone-test--resources nil))
+                                                   (list (list 'a proto 9000 "feed.example") '(spare http 1 "spare.example"))))))
                                 (cdr interface)))
          (append
           (seq-map (pcase-lambda (`(,port ,_)) (list (list 'sys port) (list 'self port)))
@@ -212,9 +233,13 @@ A system without wires is not broken: HOW is none."
   (lambda (seed size) (cartone-test--broken seed size)))
 
 (defun cartone-test--flat-graph (graph)
-  "The nodes and edges of GRAPH with flat paths, in one order."
-  (pcase-let ((`(graph ,nodes ,edges ,_) graph))
+  "The nodes, edges and raws of GRAPH with flat paths, in one order."
+  (pcase-let ((`(graph ,nodes ,edges ,_ ,raws) graph))
     (list (seq-sort-by #'prin1-to-string #'string<
+                       (seq-map (pcase-lambda (`(raw ,path ,resources ,provides))
+                                  (list (cartone-flat path) (cartone-map-names #'cartone-flat resources) provides))
+                                raws))
+          (seq-sort-by #'prin1-to-string #'string<
                        (seq-map (lambda (n) (cons (cartone-flat (nth 1 n)) (nthcdr 2 n))) nodes))
           (seq-sort-by #'prin1-to-string #'string<
                        (seq-map (pcase-lambda (`(edge (,pp ,pq) (,cp ,cq) ,proto))
@@ -267,12 +292,20 @@ A system without wires is not broken: HOW is none."
 
    (sinopia-law
     'cartone-law-lift
-    "The graph is read back from its resources."
+    "The graph is read back from its resources, as they can tell it."
     (list (cartone-test--gen))
     (lambda (term)
       (let ((graph (cartone-graph term)))
         (equal (cartone-graph-canonical (cartone-lift (cartone-spolvero graph)))
-               (cartone-graph-canonical graph)))))
+               (cartone-graph-canonical (cartone-seen graph))))))
+
+   (sinopia-law
+    'cartone-law-plan-lifted
+    "From what is read back to the graph it came from the plan is empty."
+    (list (cartone-test--gen))
+    (lambda (term)
+      (let ((graph (cartone-graph term)))
+        (null (cartone-plan (cartone-lift (cartone-spolvero graph)) graph)))))
 
    (sinopia-law
     'cartone-law-plan
@@ -346,7 +379,7 @@ A system without wires is not broken: HOW is none."
              (problem (cartone-explain graph `(refused ,ref ((reason . "Invalid") (message . "no"))))))
         (and (eq (car problem) 'refused)
              (let ((at (cartone-problem-get problem :at)))
-               (or (cartone-box-at term at) (cartone-node graph at)))
+               (or (cartone-box-at term at) (cartone-node graph at) (cartone-raw-at graph at)))
              (string-match-p (regexp-quote ref) (cartone-text problem))))))
 
    (sinopia-law
@@ -515,6 +548,54 @@ A system without wires is not broken: HOW is none."
                             (cartone-plan (funcall graph "reader") (funcall graph "writer")))
                    '((apply ("ServiceAccount/shop/api" "Deployment/shop/api"))
                      (restart ("Deployment/shop/api")) (wait ("Deployment/shop/api")))))))
+
+;;;; What is not ours
+
+(defun cartone-test--raw (&rest words)
+  "A system with a raw, cloud, with WORDS, beside the unit api that uses its sql."
+  (cartone-box* 'shop :wires '(((cloud sql) (api db)))
+                :parts (list (apply #'cartone-raw* 'cloud (append words '(:provides ((sql postgres 5432 "db.example")))))
+                             (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres))))))
+
+(defconst cartone-test--binding
+  '((apiVersion . "rbac.authorization.k8s.io/v1") (kind . "ClusterRoleBinding") (metadata . ((namespace)))
+    (subjects . [((kind . "ServiceAccount") (name . (:name api)) (namespace . (:namespace)))]))
+  "A resource of the cluster, for the account of api.")
+
+(ert-deftest cartone-a-raw-tells-where-it-is ()
+  (let* ((resources (cartone-spolvero (cartone-graph (cartone-test--raw :resources (list cartone-test--binding)))))
+         (named (lambda (ref) (seq-find (lambda (r) (equal (cartone-ref r) ref)) resources))))
+    (should (equal (alist-get 'data (funcall named "ConfigMap/shop/api-db"))
+                   '((DB_HOST . "db.example") (DB_PORT . "5432"))))
+    (should (equal (alist-get 'subjects (funcall named "ClusterRoleBinding/shop-cloud"))
+                   [((kind . "ServiceAccount") (name . "api") (namespace . "shop"))]))
+    (should (equal (seq-map #'cartone-ref (cartone--of-kind "NetworkPolicy" resources)) '("NetworkPolicy/shop/deny")))))
+
+(ert-deftest cartone-bad-raws ()
+  "Each has one problem, and says it."
+  (pcase-dolist (`(,kind . ,words)
+                 `((bad-resource :resources ("yaml")) (bad-resource :resources (((kind . "Role"))))
+                   (bad-resource :resources (((apiVersion . "v1") (kind . "Role") (rules . ("a" "b")))))
+                   (bad-resource :resources (((apiVersion . "v1") (kind . "Role") (kind . "Role"))))
+                   (bad-address :provides ((sql postgres 5432))) (bad-address :provides ((sql postgres 0 "db.example")))
+                   (bad-address :provides ((sql postgres 5432 "http://db.example")))
+                   (no-unit :resources (((apiVersion . "v1") (kind . "Role") (who . (:name apj)))))))
+    (let ((problems (cartone-check (apply #'cartone-test--raw words))))
+      (should (equal (cons words (seq-map #'car problems)) (list words kind)))
+      (should (stringp (cartone-report problems))))))
+
+(ert-deftest cartone-a-raw-does-not-take-a-name ()
+  (let ((graph (cartone-graph (cartone-test--raw :resources '(((apiVersion . "apps/v1") (kind . "Deployment")
+                                                              (metadata . ((name . (:name api))))))))))
+    (should (equal (seq-map #'car (cadr (should-error (cartone-spolvero graph) :type 'cartone-wrong))) '(same-name)))))
+
+(ert-deftest cartone-a-raw-is-not-for-the-world ()
+  (should (equal (seq-map #'car (cadr (should-error
+                                      (cartone-graph
+                                       (cartone-box* 'shop :provides '((www http)) :wires '(((cloud site) (self www)))
+                                                     :parts (list (cartone-raw* 'cloud :provides '((site http 80 "site.example"))))))
+                                      :type 'cartone-wrong)))
+                 '(raw-to-world))))
 
 ;;;; The YAML
 

@@ -15,6 +15,7 @@ Un termine è una somma di Sinopia (=cartone-term=):
 #+begin_src emacs-lisp :eval no
 (unit NAME IMAGE REPLICAS PROVIDES REQUIRES SETTINGS)   ; PROVIDES: (PORTA PROTOCOLLO NUMERO)
 (box  NAME PROVIDES REQUIRES PARTS WIRES)      ; REQUIRES: (PORTA PROTOCOLLO); WIRES: (SORGENTE POZZO)
+(raw  NAME RESOURCES PROVIDES)                ; PROVIDES: (PORTA PROTOCOLLO NUMERO HOST)
 #+end_src
 
 Una porta offre o chiede e parla un protocollo. L'interfaccia è tutto ciò
@@ -52,6 +53,7 @@ strato:
 | strato    | elemento          | risorse                                                |
 |-----------+-------------------+--------------------------------------------------------|
 | confine   | una scatola       | Namespace, NetworkPolicy che nega                      |
+| raw       | ciò che non è nostro | le sue risorse, come sono date                      |
 | indirizzo | un nodo che offre | Service, con =appProtocol=                             |
 | filo      | un arco           | ConfigMap per chi chiede, NetworkPolicy per chi offre; Ingress verso il mondo |
 | carico    | un nodo           | Deployment, con =envFrom= dei suoi collegamenti        |
@@ -85,6 +87,20 @@ che si abbassa si rilegge uguale, e due schede non scrivono lo stesso
 campo. Ciò che è comune a più unità o cambia con l'ambiente non è affare
 delle schede: è una funzione di Lisp che dà il termine.
 
+* Ciò che non è nostro
+
+Un /raw/ non gira qui: dà risorse come sono, e porte con il loro indirizzo.
+Un suo filo fa la ConfigMap e nessuna NetworkPolicy, perché non ci sono pod
+da aprire; per chi chiede non cambia niente. Le sue risorse nominano ciò
+che Cartone genera con dei riferimenti, =(:name UNITÀ)= e =(:namespace)=,
+che restano nel grafo come cammini e si sciolgono nello spolvero: così
+l'associatività vale anche per loro.
+
+Il ritorno non può rileggere ciò che non lascia traccia: un riferimento
+sciolto, una porta che nessuno usa. =cartone-seen= è il grafo come le
+risorse possono dirlo, e la legge è =lift (spolvero g) = seen g=; un'altra
+dice che ciò basta, cioè che da lì al grafo il piano è vuoto.
+
 * Gli errori
 
 Un problema è un valore =(KIND :at PATH ...)=; il suo testo è una lettura
@@ -101,6 +117,11 @@ uno, lo dà come valore (=:fix=, applicato da =cartone-mend=).
 | =bad-replicas= | un'unità                 | —                                |
 | =no-setting=   | una parola dell'unità    | la parola più vicina, nel testo  |
 | =bad-setting=  | il valore di una parola  | —                                |
+| =bad-resource= | una risorsa di un raw    | —                                |
+| =bad-address=  | una porta di un raw      | —                                |
+| =no-unit=      | un nome detto da un raw  | l'unità più vicina, nel testo    |
+| =raw-to-world= | un raw offerto al mondo  | —                                |
+| =same-name=    | due risorse, un nome     | —                                |
 | =no-protocol=  | una porta                | il più vicino, detto nel testo   |
 | =not-a-wire=   | un filo                  | —                                |
 | =no-part=      | un estremo               | la parte più vicina              |
@@ -147,6 +168,6 @@ genera.
 |----------------+---------------------------------------------------------+-----------------------------------------|
 | segreti        | un Secret non si legge da un altro namespace            | il filo genera un riferimento, un controller lo riempie |
 | stato          | un nodo con dati non si cancella come gli altri         | un tipo di nodo con storage, e un =delete= che chiede |
-| risorse d'altri | un CRD che offre postgres                              | un'unità =raw=, con interfaccia dichiarata |
+| dati nei raw    | togliere un raw ne cancella le risorse, anche un database | il =delete= che chiede, come per lo stato |
 | etichette      | 63 caratteri, e i cammini profondi li superano          | oggi =too-long=; poi un hash del cammino |
 | il bordo       | chi applica il piano e porta indietro le risposte       | un oggetto =cluster= di Concione         |

@@ -83,6 +83,73 @@ The wire of the port db already tells DB_HOST, and this would hide it.
 What :env wants is a list of (VARIABLE VALUE), a symbol and a string:
 ((LOG_LEVEL "info")).
 #+end_example
+* Ciò che non è nostro
+
+Un database gestito, un ruolo del cloud, un servizio di un sistema non
+ancora migrato: non sono unità, perché qui non gira niente. È un /raw/:
+risorse date come sono, porte che offre con il loro indirizzo, o tutte e
+due. Per i fili è una parte come le altre:
+
+#+begin_src emacs-lisp :results output vector
+(princ
+ (cartone-yaml
+  (seq-filter
+   (lambda (r) (member (cartone-ref r) '("ConfigMap/shop/api-db" "ClusterRoleBinding/shop-reader")))
+   (cartone-spolvero
+    (cartone-graph
+     (cartone-box* 'shop
+       :parts (list (cartone-raw* 'cloud :provides '((sql postgres 5432 "db.example")))
+                    (cartone-raw* 'reader
+                      :resources '(((apiVersion . "rbac.authorization.k8s.io/v1")
+                                    (kind . "ClusterRoleBinding")
+                                    (metadata . ((namespace)))
+                                    (roleRef . ((apiGroup . "rbac.authorization.k8s.io")
+                                                (kind . "ClusterRole") (name . "view")))
+                                    (subjects . [((kind . "ServiceAccount")
+                                                  (name . (:name api))
+                                                  (namespace . (:namespace)))]))))
+                    (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres)) :account nil))
+       :wires '(((cloud sql) (api db)))))))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    cartone.avit.io/raw: shop.reader
+  name: shop-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: api
+  namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-db
+  namespace: shop
+  labels:
+    cartone.avit.io/provider: shop.cloud
+    cartone.avit.io/provider-port: sql
+    cartone.avit.io/consumer: shop.api
+    cartone.avit.io/consumer-port: db
+    cartone.avit.io/protocol: postgres
+data:
+  DB_HOST: db.example
+  DB_PORT: "5432"
+#+end_example
+I nomi che fa Cartone non si ricopiano: =(:name api)= è il nome dell'unità
+accanto, =(:namespace)= il namespace della scatola. Se non lo dice, una
+risorsa si chiama come il raw e sta in quel namespace; =(namespace)=
+vuoto vuol dire che è di tutto il cluster. Spostare il database in casa è
+mettere un'unità al posto del raw: i fili, e chi li usa, non cambiano.
+
 * Un sistema per più ambienti
 
 Non serve un linguaggio di template: un sistema è un valore, e una

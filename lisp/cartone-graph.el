@@ -2,7 +2,8 @@
 
 ;;; Commentary:
 ;; The graph of a system is its nodes, the units with their paths; its edges, from the port
-;; of a node that provides to the port of a node that requires; and its boundaries, the boxes.
+;; of a node that provides to the port of a node that requires; its boundaries, the boxes; and
+;; its raws, which are not run here: an edge may start from one, as from a node.
 ;; What the system provides goes to the world, the path (world).
 ;;
 ;; It is a fold.  Each term says, besides its nodes and edges, how it meets who holds it: :outs,
@@ -31,6 +32,15 @@
           :outs (seq-map (lambda (provide) (list (car provide) 'at path (car provide))) provides)
           :ins (seq-map (pcase-lambda (`(,port ,protocol)) (list port (list path port protocol)))
                         requires))))
+
+(defun cartone--raw-reading (path term)
+  "The reading of the raw TERM at PATH.
+The units it names are said by their paths."
+  (pcase-let ((`(raw ,_ ,resources ,provides) term))
+    (list :raws (list (list 'raw path
+                            (cartone-map-names (lambda (part) (append (butlast path) (list part))) resources)
+                            provides))
+          :outs (seq-map (lambda (provide) (list (car provide) 'at path (car provide))) provides))))
 
 (defun cartone--box-reading (path term readings)
   "The reading of the box TERM at PATH, from the READINGS of its parts."
@@ -63,12 +73,13 @@
                              (nreverse edges))
               :boundaries (cons (list 'boundary path)
                                 (seq-mapcat (lambda (r) (plist-get (cdr r) :boundaries)) readings))
+              :raws (seq-mapcat (lambda (r) (plist-get (cdr r) :raws)) readings)
               :outs (nreverse outs)
               :ins ins)))))
 
 (defun cartone--reading (term)
   "The reading of TERM for its graph."
-  (cartone-fold #'cartone--unit-reading #'cartone--box-reading term))
+  (cartone-fold #'cartone--unit-reading #'cartone--box-reading #'cartone--raw-reading term))
 
 (defun cartone-open (term)
   "The problem of TERM if, well wired, it still requires something.
@@ -84,16 +95,22 @@ It says who inside needs it."
                                                   requires)))))))
 
 (defun cartone-graph (term)
-  "The graph of the system TERM: (graph NODES EDGES BOUNDARIES).
+  "The graph of the system TERM: (graph NODES EDGES BOUNDARIES RAWS).
 A node is (node PATH IMAGE REPLICAS PROVIDES REQUIRES SETTINGS), an edge
 \(edge (PATH PORT) (PATH PORT) PROTOCOL) from who provides to who consumes, a
-boundary (boundary PATH).  What TERM provides is consumed by the world, the
+boundary (boundary PATH), a raw
+(raw PATH RESOURCES PROVIDES).  What TERM provides is consumed by the world, the
 path (world).  A box at the top is needed: it is the namespace of its units."
   (cartone-ensure (cartone-check term))
-  (cartone-ensure (and (eq (car term) 'unit)
+  (cartone-ensure (and (not (eq (car term) 'box))
                        (list (cartone-problem 'not-a-box :at (list (cartone-name term))))))
   (cartone-ensure (cartone-open term))
-  (let ((reading (cartone--reading term)))
+  (let* ((reading (cartone--reading term)) (raws (plist-get reading :raws)))
+    (cartone-ensure
+     (seq-keep (pcase-lambda (`(,port at ,path ,_))
+                 (when (assoc path (seq-map #'cdr raws))
+                   (cartone-problem 'raw-to-world :at path :port port)))
+               (plist-get reading :outs)))
     (list 'graph
           (plist-get reading :nodes)
           (append (plist-get reading :edges)
@@ -101,20 +118,31 @@ path (world).  A box at the top is needed: it is the namespace of its units."
                              (list 'edge (list ppath pport) (list '(world) port)
                                    (cadr (assq port (car (cartone-interface term))))))
                            (plist-get reading :outs)))
-          (plist-get reading :boundaries))))
+          (plist-get reading :boundaries)
+          raws)))
 
-(defconst cartone-nothing '(graph nil nil nil)
+(defconst cartone-nothing '(graph nil nil nil nil)
   "The graph of an empty cluster.")
 
 (defun cartone-graph-canonical (graph)
-  "GRAPH with its nodes, edges and boundaries in one order: to compare two."
-  (pcase-let ((`(graph ,nodes ,edges ,boundaries) graph))
+  "GRAPH with what it has in one order: to compare two."
+  (pcase-let ((`(graph ,nodes ,edges ,boundaries ,raws) graph))
     (let ((sorted (lambda (list) (seq-sort-by #'prin1-to-string #'string< list))))
-      (list 'graph (funcall sorted nodes) (funcall sorted edges) (funcall sorted boundaries)))))
+      (list 'graph (funcall sorted nodes) (funcall sorted edges) (funcall sorted boundaries)
+            (funcall sorted raws)))))
 
 (defun cartone-node (graph path)
   "The node of GRAPH at PATH."
   (seq-find (lambda (n) (equal (nth 1 n) path)) (nth 1 graph)))
+
+(defun cartone-raw-at (graph path)
+  "The raw of GRAPH at PATH."
+  (seq-find (lambda (r) (equal (nth 1 r) path)) (nth 4 graph)))
+
+(cartone-deftext raw-to-world "a raw shown to the world" (at port)
+  (format "The port %s of the system comes straight from %s, which is a raw: there are no pods here to send the world to."
+          port (cartone-path-text at))
+  "Put a unit between the two, or let the raw show itself, with resources of its own.")
 
 (cartone-deftext open "a system that still requires" (at requires)
   (format "%s is lowered as a system, and it requires %s. Outside a system there is no one to feed it."
@@ -129,8 +157,8 @@ path (world).  A box at the top is needed: it is the namespace of its units."
                           requires))
   "Put the system in a box with a part that provides it, and a wire between them.")
 
-(cartone-deftext not-a-box "a unit alone" (at)
-  (format "%s is a unit, and a system is a box: the box at the top is the namespace of what is inside."
+(cartone-deftext not-a-box "a part alone" (at)
+  (format "%s is not a box, and a system is one: the box at the top is the namespace of what is inside."
           (cartone-path-text at))
   (format "Put it in a box: (cartone-box* 'NAME :parts (list ...) :wires ...)."))
 

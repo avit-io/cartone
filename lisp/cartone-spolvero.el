@@ -2,13 +2,15 @@
 
 ;;; Commentary:
 ;; The spolvero carries the cartone to the wall as dots.  Here the dots are the resources of
-;; Kubernetes, and each comes from one element of the graph, in one of four layers:
+;; Kubernetes, and each comes from one element of the graph, in one of five layers:
 ;;
 ;;   boundary  a box        a Namespace, and a NetworkPolicy that lets no one in
+;;   raw       a raw        its resources, with the names it says, and no other change
 ;;   address   a node that  a Service, a port for each port it provides
 ;;             provides
 ;;   edge      a wire       a ConfigMap that tells the consumer where the provider is, and a
-;;                          NetworkPolicy that lets it in; to the world, an Ingress
+;;                          NetworkPolicy that lets it in; to the world, an Ingress; from a raw,
+;;                          the ConfigMap alone, since what it provides is elsewhere
 ;;   workload  a node       a Deployment, that reads the bindings of its ports, with what its
 ;;                          settings ask for, in it or beside it (`cartone-setting')
 ;;
@@ -64,6 +66,62 @@
                 `((apiVersion . "networking.k8s.io/v1") (kind . "NetworkPolicy")
                   (metadata . ,(cartone--meta "deny" namespace nil))
                   (spec . ((podSelector) (policyTypes . ["Ingress"]))))))))
+
+(defun cartone--settle (path resource)
+  "RESOURCE, of the raw at PATH, with its references told and its name complete.
+It is called as the raw, and is in the namespace of its box, if it does not
+say otherwise.  A resource with (namespace), and nothing in it, is of the
+whole cluster, and is called with its whole path.  To settle again changes
+nothing."
+  (let* ((own (cartone--namespace path))
+         (told (cartone-map-refs (lambda (ref)
+                                   (pcase ref
+                                     (`(:name ,unit) (cartone--leaf unit))
+                                     ('(:namespace) own)))
+                                 resource))
+         (meta (alist-get 'metadata told))
+         (namespace (if-let* ((said (assq 'namespace meta))) (cdr said) own))
+         (name (or (alist-get 'name meta) (if namespace (cartone--leaf path) (cartone--joined path)))))
+    `((apiVersion . ,(alist-get 'apiVersion told)) (kind . ,(alist-get 'kind told))
+      (metadata . ((name . ,name) (namespace . ,namespace)
+                   ,@(seq-remove (lambda (field) (or (memq (car field) '(name namespace)) (equal field '(labels))))
+                                 meta)))
+      ,@(seq-remove (lambda (field) (memq (car field) '(apiVersion kind metadata))) told))))
+
+(defun cartone--with-metadata (resource function)
+  "RESOURCE with its metadata changed by FUNCTION."
+  (seq-map (lambda (field)
+             (if (eq (car field) 'metadata) (cons 'metadata (funcall function (cdr field))) field))
+           resource))
+
+(defun cartone--raw (raw)
+  "The element of RAW, if it has resources: them, marked as its own."
+  (pcase-let ((`(raw ,path ,resources ,_) raw))
+    (when resources
+      (list 'raw path
+            (seq-map (lambda (resource)
+                       (cartone--with-metadata
+                        (cartone--settle path resource)
+                        (lambda (meta)
+                          `((labels . ((cartone.avit.io/raw . ,(cartone--dotted path)) ,@(alist-get 'labels meta)))
+                            ,@(seq-remove (lambda (field) (or (eq (car field) 'labels) (equal field '(namespace))))
+                                          meta)))))
+                     resources)))))
+
+(defun cartone-seen (graph)
+  "GRAPH as its resources can tell it, which is what `cartone-lift' gives back.
+The names that the raws say are told.  What leaves no trace is left out: a
+port of a raw that no wire uses, and a raw with neither ports nor resources."
+  (pcase-let ((`(graph ,nodes ,edges ,boundaries ,raws) graph))
+    (list 'graph nodes edges boundaries
+          (seq-keep (pcase-lambda (`(raw ,path ,resources ,provides))
+                      (let ((wired (seq-filter (lambda (provide)
+                                                 (seq-some (lambda (edge) (equal (nth 1 edge) (list path (car provide))))
+                                                           edges))
+                                               provides)))
+                        (when (or resources wired)
+                          (list 'raw path (seq-map (lambda (r) (cartone--settle path r)) resources) wired))))
+                    raws))))
 
 (defun cartone--address (node)
   "The element of the address of NODE, if it provides: its Service."
@@ -159,17 +217,25 @@ LABELS are those of its edge."
       (metadata . ,(cartone--meta name (cartone--namespace ppath) labels))
       (spec . ((rules . ,(vector rule)))))))
 
+(defun cartone--where (graph provider)
+  "Where PROVIDER of GRAPH, (PATH PORT), answers: (HOST NUMBER)."
+  (pcase-let ((`(,path ,port) provider))
+    (if-let* ((raw (cartone-raw-at graph path)))
+        (reverse (seq-drop (assq port (nth 3 raw)) 2))
+      (list (format "%s.%s.svc.cluster.local" (cartone--leaf path) (cartone--namespace path))
+            (nth 2 (assq port (nth 4 (cartone-node graph path))))))))
+
 (defun cartone--edge (graph edge)
   "The element of EDGE of GRAPH.
 Inside: a binding, the ConfigMap that tells the consumer where the provider is,
 and an allowance, the NetworkPolicy that lets it in.  To the world: an Ingress,
-and the allowance for the namespace of the ingress."
+and the allowance for the namespace of the ingress.  From a raw: the binding,
+and no allowance, since there are no pods here to reach."
   (pcase-let* ((`(edge ,provider ,consumer ,protocol) edge)
                (`(,ppath ,pport) provider)
                (`(,cpath ,cport) consumer)
                (labels (cartone--edge-labels provider consumer protocol))
-               (number (nth 2 (assq pport (nth 4 (cartone-node graph ppath)))))
-               (host (format "%s.%s.svc.cluster.local" (cartone--leaf ppath) (cartone--namespace ppath))))
+               (`(,host ,number) (cartone--where graph provider)))
     (list 'edge consumer
           (if (equal cpath '(world))
               (list (cartone--ingress ppath pport (symbol-name cport) labels)
@@ -177,24 +243,27 @@ and the allowance for the namespace of the ingress."
                                     `[((namespaceSelector
                                         . ((matchLabels . ((kubernetes.io/metadata.name . ,cartone-ingress-namespace))))))]
                                     labels))
-            (list `((apiVersion . "v1") (kind . "ConfigMap")
-                      (metadata . ,(cartone--meta (cartone--binding-name cpath cport)
-                                                  (cartone--namespace cpath) labels))
-                      (data . ,(cartone-binding cport protocol host number)))
-                    (cartone--allow provider (format "%s.%s" (cartone--dotted cpath) cport)
-                                    `[((namespaceSelector
-                                        . ((matchLabels . ((kubernetes.io/metadata.name . ,(cartone--namespace cpath))))))
-                                       (podSelector . ((matchLabels . ,(cartone--selects cpath)))))]
-                                    labels))))))
+            `(((apiVersion . "v1") (kind . "ConfigMap")
+               (metadata . ,(cartone--meta (cartone--binding-name cpath cport)
+                                           (cartone--namespace cpath) labels))
+               (data . ,(cartone-binding cport protocol host number)))
+              ,@(unless (cartone-raw-at graph ppath)
+                  (list (cartone--allow
+                         provider (format "%s.%s" (cartone--dotted cpath) cport)
+                         `[((namespaceSelector
+                             . ((matchLabels . ((kubernetes.io/metadata.name . ,(cartone--namespace cpath))))))
+                            (podSelector . ((matchLabels . ,(cartone--selects cpath)))))]
+                         labels))))))))
 
 (defun cartone-elements (graph)
   "The elements of GRAPH, in the order they can be applied.
 Each is (KIND KEY RESOURCES).
-Boundaries, then addresses, then edges, then workloads: an edge needs the
+Boundaries, then raws, addresses, edges and workloads: an edge needs the
 address of its provider, a workload the bindings of its ports.  The order does
 not depend on the wiring, so a cycle in it is no cycle here."
-  (pcase-let ((`(graph ,nodes ,edges ,boundaries) graph))
+  (pcase-let ((`(graph ,nodes ,edges ,boundaries ,raws) graph))
     (append (seq-map #'cartone--boundary boundaries)
+            (seq-keep #'cartone--raw raws)
             (seq-keep #'cartone--address nodes)
             (seq-map (lambda (edge) (cartone--edge graph edge)) edges)
             (seq-map #'cartone--workload nodes))))
@@ -204,8 +273,14 @@ not depend on the wiring, so a cycle in it is no cycle here."
 (defun cartone-limits (graph)
   "Where GRAPH passes the limits of Kubernetes.
 They are problems in the words of the term."
-  (pcase-let ((`(graph ,nodes ,_ ,boundaries) graph))
+  (pcase-let ((`(graph ,nodes ,_ ,boundaries ,raws) graph))
     (append
+     (seq-keep (pcase-lambda (`(raw ,path . ,_))
+                 (let ((label (cartone--dotted path)))
+                   (when (> (length label) 63)
+                     (cartone-problem 'too-long :at path :what "The label cartone.avit.io/raw" :value label :limit 63
+                                      :why "It is the path of the raw, joined with dots: shorter names on the path make it shorter."))))
+               raws)
      (seq-keep (pcase-lambda (`(boundary ,path))
                  (let ((name (cartone--joined path)))
                    (when (> (length name) 63)
@@ -232,10 +307,29 @@ They are problems in the words of the term."
           what (cartone-path-text at) value (length value) limit)
   why)
 
+(defun cartone-clashes (graph)
+  "Where a resource of a raw of GRAPH has the name of another resource.
+The names Cartone makes are all different; those that a raw says may not be."
+  (let ((elements (cartone-elements graph)) seen)
+    (pcase-dolist (`(,kind ,key ,resources) elements)
+      (dolist (resource resources) (push (list (cartone-ref resource) kind key) seen)))
+    (seq-keep (pcase-lambda (`(,ref . ,owners))
+                (when-let* (((cdr owners)) (raw (assq 'raw owners)))
+                  (cartone-problem 'same-name :at (cadr raw) :ref ref)))
+              (seq-map (pcase-lambda (`(,ref . ,rows)) (cons ref (seq-map #'cdr rows)))
+                       (seq-group-by #'car (reverse seen))))))
+
+(cartone-deftext same-name "one name, two resources" (at ref)
+  (format "The raw %s has a resource %s, and that is also the name of another resource of the system: the second applied would take the place of the first."
+          (cartone-path-text at) ref)
+  "Say another name in its metadata.")
+
 (defun cartone-spolvero (graph)
   "The resources of GRAPH: those of each element, and no other.
-If a name passes the limits of Kubernetes, it signals `cartone-wrong'."
+If a name passes the limits of Kubernetes, or is of two resources, it signals
+`cartone-wrong'."
   (cartone-ensure (cartone-limits graph))
+  (cartone-ensure (cartone-clashes graph))
   (seq-mapcat #'caddr (cartone-elements graph)))
 
 (defun cartone-ref (resource)
@@ -260,11 +354,45 @@ If a name passes the limits of Kubernetes, it signals `cartone-wrong'."
   "The RESOURCES of KIND."
   (seq-filter (lambda (r) (equal (alist-get 'kind r) kind)) resources))
 
+(defun cartone--lift-raws (given bindings)
+  "The raws whose resources are GIVEN, and that are told by BINDINGS.
+BINDINGS are the ConfigMaps of the wires from no unit."
+  (seq-map
+   (lambda (dotted)
+     (list 'raw (cartone--path dotted)
+           (seq-keep (lambda (resource)
+                       (when (equal (cartone--label resource 'cartone.avit.io/raw) dotted)
+                         (cartone--settle
+                          nil
+                          (cartone--with-metadata
+                           resource
+                           (lambda (meta)
+                             (seq-map (lambda (field)
+                                        (if (eq (car field) 'labels)
+                                            (cons 'labels (assq-delete-all 'cartone.avit.io/raw (copy-alist (cdr field))))
+                                          field))
+                                      (if (assq 'namespace meta) meta (cons '(namespace) meta))))))))
+                     given)
+           (seq-uniq
+            (seq-keep (lambda (binding)
+                        (when (equal (cartone--label binding 'cartone.avit.io/provider) dotted)
+                          (pcase-let ((`((,_ . ,host) (,_ . ,number) . ,_) (alist-get 'data binding)))
+                            (list (intern (cartone--label binding 'cartone.avit.io/provider-port))
+                                  (intern (cartone--label binding 'cartone.avit.io/protocol))
+                                  (string-to-number number) host))))
+                      bindings))))
+   (seq-uniq (append (seq-map (lambda (r) (cartone--label r 'cartone.avit.io/raw)) given)
+                     (seq-map (lambda (m) (cartone--label m 'cartone.avit.io/provider)) bindings)))))
+
 (defun cartone-lift (resources)
   "The graph that RESOURCES are of: what is read back from the cluster.
-It reads the fields that Kubernetes reads, not a copy of the graph."
-  (let ((services (cartone--of-kind "Service" resources))
-        (maps (cartone--of-kind "ConfigMap" resources)))
+It reads the fields that Kubernetes reads, not a copy of the graph, and so it
+is the graph as `cartone-seen' gives it."
+  (let* ((given (seq-filter (lambda (r) (cartone--label r 'cartone.avit.io/raw)) resources))
+         (resources (seq-difference resources given #'eq))
+         (services (cartone--of-kind "Service" resources))
+         (maps (cartone--of-kind "ConfigMap" resources))
+         (deployments (cartone--of-kind "Deployment" resources)))
     (list
      'graph
      (seq-map
@@ -299,7 +427,7 @@ It reads the fields that Kubernetes reads, not a copy of the graph."
                                    (intern (cartone--label binding 'cartone.avit.io/protocol)))))
                          (alist-get 'envFrom container))
                 (cartone-lift-settings container pod beside))))
-      (cartone--of-kind "Deployment" resources))
+      deployments)
      (seq-map (lambda (r)
                 (list 'edge
                       (list (cartone--path (cartone--label r 'cartone.avit.io/provider))
@@ -309,7 +437,11 @@ It reads the fields that Kubernetes reads, not a copy of the graph."
                       (intern (cartone--label r 'cartone.avit.io/protocol))))
               (append maps (cartone--of-kind "Ingress" resources)))
      (seq-map (lambda (ns) (list 'boundary (cartone--path (cartone--label ns 'cartone.avit.io/box))))
-              (cartone--of-kind "Namespace" resources)))))
+              (cartone--of-kind "Namespace" resources))
+     (cartone--lift-raws
+      given
+      (let ((units (seq-map (lambda (d) (cartone--label d 'cartone.avit.io/node)) deployments)))
+        (seq-remove (lambda (m) (member (cartone--label m 'cartone.avit.io/provider) units)) maps))))))
 
 ;;;; Who may talk to whom, by the rules of NetworkPolicy
 
@@ -324,14 +456,16 @@ No selector matches all."
 A list of (CONSUMER PROVIDER PORT).
 Each is a node, by its dotted path.  Every namespace denies; a pod is let in
 by a policy of its namespace that picks it, from a peer that picks the other
-pod and its namespace, on a port of the pod."
+pod and its namespace, on a port of the pod.  The pods are those of the units:
+a raw may run others, and Cartone does not know them."
   (let* ((pods (seq-map (lambda (d)
                           (let ((meta (alist-get 'metadata d)))
                             (list (alist-get 'namespace meta)
                                   (alist-get 'labels (alist-get 'metadata (alist-get 'template (alist-get 'spec d))))
                                   (seq-map (lambda (p) (alist-get 'name p))
                                            (alist-get 'ports (aref (alist-get 'containers (alist-get 'spec (alist-get 'template (alist-get 'spec d)))) 0))))))
-                        (cartone--of-kind "Deployment" resources)))
+                        (seq-filter (lambda (d) (cartone--label d 'cartone.avit.io/node))
+                                    (cartone--of-kind "Deployment" resources))))
          (policies (cartone--of-kind "NetworkPolicy" resources)))
     (seq-sort-by
      #'prin1-to-string #'string<
@@ -365,11 +499,11 @@ pod and its namespace, on a port of the pod."
        pods)))))
 
 (defun cartone-wiring (graph)
-  "Who is wired to whom in GRAPH, inside: as `cartone-reach' says it."
+  "Who is wired to whom in GRAPH, among the units: as `cartone-reach' says it."
   (seq-sort-by #'prin1-to-string #'string<
                (seq-uniq
                 (seq-keep (pcase-lambda (`(edge (,ppath ,pport) (,cpath ,_) ,_))
-                            (unless (equal cpath '(world))
+                            (unless (or (equal cpath '(world)) (cartone-raw-at graph ppath))
                               (list (cartone--dotted cpath) (cartone--dotted ppath) (symbol-name pport))))
                           (nth 2 graph)))))
 
@@ -377,8 +511,9 @@ pod and its namespace, on a port of the pod."
 
 (defun cartone-mermaid (graph)
   "GRAPH as a flowchart of Mermaid.
-The boxes are nested, and the edges go from who provides."
-  (pcase-let ((`(graph ,nodes ,edges ,boundaries) graph))
+The boxes are nested, the raws have another shape, and the edges go from who
+provides."
+  (pcase-let ((`(graph ,nodes ,edges ,boundaries ,raws) graph))
     (let ((id (lambda (path) (replace-regexp-in-string "[^a-z0-9]" "_" (cartone--dotted path)))))
       (cl-labels ((inside (path depth)
                     (let ((pad (make-string (* 2 depth) ?\s)))
@@ -388,6 +523,9 @@ The boxes are nested, and the edges go from who provides."
                                   (format "%s  %s[\"%s<br/><small>%s</small>\"]"
                                           pad (funcall id npath) (cartone--leaf npath) image))
                                 (seq-filter (lambda (n) (equal (butlast (nth 1 n)) path)) nodes))
+                       (seq-map (pcase-lambda (`(raw ,rpath . ,_))
+                                  (format "%s  %s[(\"%s\")]" pad (funcall id rpath) (cartone--leaf rpath)))
+                                (seq-filter (lambda (r) (equal (butlast (nth 1 r)) path)) raws))
                        (seq-mapcat (lambda (b) (inside (cadr b) (1+ depth)))
                                    (seq-filter (lambda (b) (equal (butlast (cadr b)) path)) boundaries))
                        (list (format "%send" pad))))))

@@ -44,6 +44,7 @@
   "What ELEMENT of GRAPH is, in the words of the term."
   (pcase element
     (`(boundary ,path . ,_) (format "the box %s" (cartone-path-text path)))
+    (`(raw ,path . ,_) (format "a resource that the raw %s gives as it is" (cartone-path-text path)))
     (`(address ,path . ,_) (format "the address of the unit %s" (cartone-path-text path)))
     (`(workload ,path . ,_) (format "the workload of the unit %s" (cartone-path-text path)))
     (`(edge ((world) ,port) . ,_)
@@ -77,6 +78,7 @@ The cards know where they write, so nothing is said here of any of them."
          (setting (and (eq (car element) 'workload) (cartone--setting-text node ref field))))
     (cl-flet ((nth-port (index) (car (nth (string-to-number index) provides))))
       (cond
+       ((eq (car element) 'raw) field)
        (setting)
        ((string-match "containers\\[0\\]\\.image\\'" field)
         (format "the image of the unit, %S" (nth 2 node)))
