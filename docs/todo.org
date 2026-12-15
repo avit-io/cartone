@@ -12,9 +12,9 @@ commit, con le leggi che reggono e il libro aggiornato.
 | immagine, repliche fisse, porta, Service                  | c'è                                           | —    |
 | un servizio ne chiama un altro                            | c'è: un filo                                  | —    |
 | ambienti diversi                                          | c'è: una funzione che dà il termine           | —    |
-| variabili d'ambiente, cpu e memoria                       | c'è                                          | 1    |
-| ServiceAccount con identità cloud                         | c'è                                          | 1    |
-| registry, probe, utente non root, volumi, chiusura        | c'è                                          | 1    |
+| variabili d'ambiente, cpu e memoria                       | c'è                                           | 1    |
+| ServiceAccount con identità cloud                         | c'è                                           | 1    |
+| registry, probe, utente non root, volumi, chiusura        | c'è                                           | 1    |
 | autoscaling                                               | manca                                         | 2    |
 | metriche raccolte da fuori                                | manca, e la NetworkPolicy le blocca           | 2    |
 | CRD, risorse d'altri, database gestiti                    | manca                                         | 3    |
@@ -23,8 +23,10 @@ commit, con le leggi che reggono e il libro aggiornato.
 | segreti                                                   | manca                                         | 6    |
 | consegna via GitOps                                       | manca                                         | 7    |
 
-Il primo worker si può migrare dopo le fasi 0-3 e 7; il primo servizio web
-vuole anche la 4.
+Il primo banco di prova è un servizio web interno, piccolo: una replica, nessuno
+stato, nessun segreto, un utente non root. Il suo carico si scrive già tutto; gli
+mancano le fasi 3, 4 e 7, che vengono quindi prima della 2. Un worker con
+repliche elastiche vuole le fasi 2, 3 e 7.
 
 * DONE Fase 0: lo YAML dice il vero
 
@@ -61,9 +63,16 @@ vuole anche la 4.
 - [ ] Un filo da =raw= fa la ConfigMap e nessuna NetworkPolicy; =cartone-wiring= lo
   esclude, e la legge =reach= resta vera.
 - [ ] Uno strato suo, prima dei carichi; =names= e =plan= valgono anche qui.
+- [ ] Una risorsa =raw= può nominare ciò che Cartone genera: un ClusterRoleBinding vuole
+  il nome e il namespace di un ServiceAccount, che chi scrive non deve ricopiare.
+- [ ] Un ruolo cloud si fida di un namespace e di un account precisi: con i nomi nuovi
+  serve un ruolo nuovo.
+- [ ] Il Secret di =:pull= deve esserci in ogni namespace, e Cartone ne fa di nuovi.
 
 * TODO Fase 4: il mondo
 
+- [ ] =cartone-ingress-namespace= è una costante: dove sta chi fa entrare il mondo lo
+  dice il cluster, e va dato da fuori.
 - [ ] La porta che il sistema in cima offre prende opzioni: =:hosts :class :tls
   :annotations=. =cartone-interface= le toglie; su una scatola interna sono un
   problema.
@@ -87,6 +96,8 @@ vuole anche la 4.
 
 * TODO Fase 7: la consegna
 
+- [ ] La versione dell'immagine la cambia la pipeline: decidere se come argomento
+  della funzione d'ambiente, o su ciò che è esportato.
 - [ ] Una funzione batch che scrive =cartone-yaml= in un file, per un repository
   GitOps.
 - [ ] Solo nell'esportazione, ciò che il piano fa e il GitOps no: l'ordine degli
