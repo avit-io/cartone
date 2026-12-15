@@ -95,8 +95,10 @@ It says who inside needs it."
                                                                    (alist-get port ins))))
                                                   requires)))))))
 
-(defun cartone-graph (term &optional wall)
+(defun cartone-graph (term &optional wall boxes)
   "The graph of the system TERM on WALL: (graph NODES EDGES BOUNDARIES RAWS).
+BOXES is what the cluster asks of every box, a plist of `cartone-box-words':
+a boundary then is (boundary PATH LABELS).
 A node is (node PATH IMAGE REPLICAS PROVIDES REQUIRES SETTINGS), an edge
 \(edge (PATH PORT) (PATH PORT) PROTOCOL) from who provides to who consumes, a
 boundary (boundary PATH), a raw
@@ -108,6 +110,7 @@ units."
   (cartone-ensure (and (not (eq (car term) 'box))
                        (list (cartone-problem 'not-a-box :at (list (cartone-name term))))))
   (cartone-ensure (cartone-open term))
+  (cartone-ensure (cartone--words-problems '(wall) "the boxes" boxes cartone-box-words))
   (let* ((reading (cartone--reading term)) (raws (plist-get reading :raws))
          (exposures (cartone-exposures term (or wall cartone-plain-wall))))
     (cartone-ensure
@@ -123,7 +126,9 @@ units."
                                    (cadr (assq port (car (cartone-interface term))))
                                    (alist-get port exposures)))
                            (plist-get reading :outs)))
-          (plist-get reading :boundaries)
+          (let ((labels (seq-map (pcase-lambda (`(,key ,text)) (cons key text)) (plist-get boxes :labels))))
+            (seq-map (lambda (boundary) (append boundary (and labels (list labels))))
+                     (plist-get reading :boundaries)))
           raws)))
 
 (defconst cartone-nothing '(graph nil nil nil nil)

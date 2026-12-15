@@ -357,7 +357,11 @@ rilascia, una pipeline, e non tocca altro. Il file del cluster, che
 senza riscriverlo, come il registry o l'ambiente, e ciò che hanno in
 comune. Così lo stesso sistema va su cluster diversi, e ciò che è di
 un'azienda sta nel suo file, non in Cartone. Un sistema può definire di
-nuovo un nome del cluster: vale per lui.
+nuovo un nome del cluster: vale per lui. Il cluster dice anche, con =(boxes
+:labels ((ETICHETTA "VALORE")))=, che cosa porta ogni scatola: una scatola lì
+è un namespace, e un cluster sceglie i namespace per etichetta, per sapere di
+chi raccogliere i log o che cosa i pod possono fare. Un sistema nuovo è così
+già dentro, e nessuno aggiunge il suo nome a un elenco.
 
 Lo stesso comando si usa a mano, e in una PR per dire che cosa cambia: ogni
 lato del piano legge il suo =given.eld=, quindi una versione nuova si vede.

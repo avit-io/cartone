@@ -11,7 +11,8 @@ un sidecar del =argocd-repo-server=.
    cambiare le risorse di tutti i sistemi insieme.
 2. *Il cluster.* Una ConfigMap =cartone-wall= nel namespace di Argo, con la chiave
    =wall.eld=: ciò che il cluster definisce per i suoi sistemi (registry, ambiente,
-   ciò che hanno in comune) e, in fondo, i suoi ingressi ([[file:../examples/gitops/wall.eld][un esempio]]). È di chi tiene
+   ciò che hanno in comune), le etichette che ogni loro namespace porta e, in fondo,
+   i suoi ingressi ([[file:../examples/gitops/wall.eld][un esempio]]). È di chi tiene
    il cluster: chi scrive un sistema non la cambia.
 3. *Il sidecar.* Il patch in [[file:../argocd/sidecar.yaml][argocd/sidecar.yaml]].
 4. *Un'Application* per sistema, come [[file:../argocd/application.yaml][argocd/application.yaml]]: non nomina il plugin,

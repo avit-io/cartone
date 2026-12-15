@@ -777,16 +777,33 @@ A system without wires is not broken: HOW is none."
 
 (ert-deftest cartone-the-cluster-defines-for-its-systems ()
   "What is of the cluster is said once, by who runs it; a system may hide a name, in itself."
-  (pcase-let ((`(,wall . ,names)
-               (cartone-read-cluster "(define registry \"r.example\") (define (image name) ,(text registry \"/\" name))
-                                      (define class \"public\") (wall (public :namespace \"ingress\" :class ,class))"
-                                     "wall.eld")))
-    (should (equal wall '((public :namespace "ingress" :class "public"))))
+  (let* ((cluster (cartone-read-cluster "(define registry \"r.example\") (define (image name) ,(text registry \"/\" name))
+                                         (define class \"public\") (boxes :labels ((logs/flow ,class)))
+                                         (wall (public :namespace \"ingress\" :class ,class))"
+                                        "wall.eld"))
+         (names (plist-get cluster :names)))
+    (should (equal (plist-get cluster :wall) '((public :namespace "ingress" :class "public"))))
+    (should (equal (plist-get cluster :boxes) '(:labels ((logs/flow "public")))))
+    (should-error (cartone-read-cluster "(boxes) (boxes) (wall)" "wall.eld") :type 'cartone-wrong)
     (should (equal (cartone-read-system "(define registry \"mine\") (system () (unit a :image ,(image 'a) :env ((R ,registry))))"
                                         "cartone.eld" nil names)
                    (cartone-unit* 'a :image "r.example/a" :env '((R "mine")))))
     (should-error (cartone-read-cluster "(define a 1)" "wall.eld") :type 'cartone-wrong)
     (should-error (cartone-read-cluster "(wall) (define a 1)" "wall.eld") :type 'cartone-wrong)))
+
+(ert-deftest cartone-the-cluster-labels-every-box ()
+  "A cluster picks its namespaces by their labels: each box has those it asks, and they are read back."
+  (let* ((graph (cartone-graph shop-v1 nil '(:labels ((logs/flow "application")))))
+         (resources (cartone-spolvero graph))
+         (namespaces (cartone--of-kind "Namespace" resources)))
+    (should namespaces)
+    (dolist (namespace namespaces)
+      (should (equal (cartone--label namespace 'logs/flow) "application"))
+      (should (cartone--label namespace 'cartone.avit.io/box)))
+    (should (equal (cartone-graph-canonical (cartone-lift resources)) (cartone-graph-canonical (cartone-seen graph))))
+    (should (equal (cartone-graph shop-v1 nil nil) (cartone-graph shop-v1)))
+    (dolist (boxes '((:labels ((cartone.avit.io/box "mine"))) (:labels "x") (:label ((a "b")))))
+      (should-error (cartone-graph shop-v1 nil boxes) :type 'cartone-wrong))))
 
 (ert-deftest cartone-what-is-given-is-data ()
   (should (equal (cartone-read-given ";; by the pipeline\n(given (version \"1.4.2\") (replicas 3))" "given.eld")

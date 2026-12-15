@@ -73,8 +73,8 @@ Those that its given.eld gives count too, where GIVEN does not say."
          (written (and (file-exists-p file) (cartone-read-given (cartone--file-text file) "given.eld"))))
     (cartone-graph (cartone-read-system (cartone--file-text (expand-file-name "cartone.eld" directory)) "cartone.eld"
                                         (append given (seq-remove (lambda (one) (assq (car one) given)) written))
-                                        (cdr cluster))
-                   (car cluster))))
+                                        (plist-get cluster :names))
+                   (plist-get cluster :wall) (plist-get cluster :boxes))))
 
 (defun cartone-plan-text (plan)
   "PLAN as a person reads it, a line for each resource."

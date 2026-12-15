@@ -5,6 +5,10 @@
 (define env "prod")
 (define registry "registry.example")
 
+;; What it asks of every box on it. A box is a namespace here, and the cluster picks its
+;; namespaces by their labels: these are the ones whose logs are gathered.
+(boxes :labels ((logs.example/flow "application")))
+
 ;; How the world comes in.
 (wall
  (public :namespace "ingress" :class "public" :tls t

@@ -197,7 +197,9 @@ Tre file, di tre persone. Il sistema è di chi lo scrive. I suoi parametri
 pipeline, che non deve saper modificare né Lisp né il formato di un
 controller. Il cluster (il muro, e le sue definizioni) è di chi lo tiene: è
 il posto di ciò che un chart comune dava a tutti, e di ciò che è proprio
-di un'azienda.
+di un'azienda. Dice anche le etichette di ogni scatola: ciò che il cluster
+fa per namespace (raccogliere i log, limitare i pod) lo sceglie per
+etichetta, e un sistema nuovo non va aggiunto a nessun elenco.
 
 Un controller GitOps riceve risorse e non un piano. =cartone-export= mette
 nelle risorse ciò che il piano direbbe: le ondate, e nel template di un

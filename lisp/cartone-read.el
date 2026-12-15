@@ -23,7 +23,8 @@
 ;; A name costs what its value did, each time it is used: what is bounded is what comes out.
 ;;
 ;; Two other files are not of who writes the system.  That of the cluster has definitions,
-;; which its systems see, and at the end (wall ENTRANCE...).  That of what is given,
+;; which its systems see, (boxes WORDS...) for what it asks of every box, and at the end
+;; (wall ENTRANCE...).  That of what is given,
 ;; (given (NAME VALUE)...), is written by who releases.
 
 ;;; Code:
@@ -276,17 +277,19 @@ file.  It may be one that the cluster defines, which it then hides."
 
 (defun cartone--read-file (text file names last what)
   "The definitions of TEXT, of FILE, after NAMES, and its last thing.
-LAST takes the last form and the names, and gives what it is, or nil if it is
-not the last thing of such a file; WHAT says in words what that is.  The
-answer is (THING . NAMES)."
+LAST takes a form and the names, and gives what it is, the last thing of such
+a file; t if it is of the file and not its last thing; or nil if it is not of
+it.  WHAT says in words what the last thing is.  The answer is (THING . NAMES)."
   (let (mine thing)
     (pcase-dolist (`(,at ,form) (cartone--read-forms text file))
       (let ((cartone--read-at at))
         (when thing (cartone--refuse form (format "It comes after %s, which is the last thing in the file." what)))
         (if (eq (car-safe form) 'define)
             (setq names (cartone--define form names mine) mine (cons (caar names) mine))
-          (setq thing (or (funcall last form names)
-                          (cartone--refuse form (format "A file has (define ...), and at the end %s." what)))))))
+          (setq thing (pcase (funcall last form names)
+                        ('nil (cartone--refuse form (format "A file has (define ...), and at the end %s." what)))
+                        ('t nil)
+                        (thing thing))))))
     (unless thing
       (let ((cartone--read-at (list (intern file))))
         (cartone--refuse nil (format "It does not end with %s." what))))
@@ -316,26 +319,31 @@ cluster defines, as `cartone-read-cluster' gives them."
           "(system (PARAMETER...) TERM)"))))
 
 (defun cartone-read-cluster (text file)
-  "What TEXT, of FILE, says of a cluster: (WALL . NAMES).
+  "What TEXT, of FILE, says of a cluster: a plist of :wall, :boxes and :names.
 The file is of who runs the cluster.  It ends with (wall ENTRANCE...), and
 before it defines what the systems on the cluster see: what is of the cluster
-and they would write again, and what they all have in common."
+and they would write again, and what they all have in common.  It may say,
+once, (boxes WORDS...): what it asks of every box on it, as its labels."
   (cartone--bounded
-    (pcase-let ((`((,wall) . ,names)
+    (pcase-let* ((boxes nil)
+                 (`((,wall) . ,names)
                  (cartone--read-file
                   text file nil
                   (lambda (form names)
                     (pcase form
+                      ((and `(boxes . ,words) (guard (null boxes)))
+                       (setq boxes (or (cartone--fill words names) '(:labels nil)))
+                       t)
                       (`(wall . ,entrances)
                        (list (cartone--build-list (cartone--fill entrances names)
                                                   (lambda (e) (and (consp e) (car e) (symbolp (car e))))
                                                   "(ENTRANCE WORDS...)")))))
                   "(wall ENTRANCE...)")))
-      (cons wall names))))
+      (list :wall wall :boxes boxes :names names))))
 
 (defun cartone-read-wall (text file)
   "The wall that TEXT, of FILE, writes."
-  (car (cartone-read-cluster text file)))
+  (plist-get (cartone-read-cluster text file) :wall))
 
 (defun cartone-read-given (text file)
   "The parameters that TEXT, of FILE, gives: an alist.

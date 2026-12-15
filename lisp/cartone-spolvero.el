@@ -55,11 +55,11 @@
 
 (defun cartone--boundary (boundary)
   "The element of BOUNDARY: a namespace, where no one comes in unless allowed."
-  (pcase-let* ((`(boundary ,path) boundary) (namespace (cartone--joined path)))
+  (pcase-let* ((`(boundary ,path . ,asked) boundary) (namespace (cartone--joined path)))
     (list 'boundary path
           (list `((apiVersion . "v1") (kind . "Namespace")
                   (metadata . ,(cartone--meta namespace nil
-                                              `((cartone.avit.io/box . ,(cartone--dotted path))))))
+                                              `((cartone.avit.io/box . ,(cartone--dotted path)) ,@(car asked)))))
                 `((apiVersion . "networking.k8s.io/v1") (kind . "NetworkPolicy")
                   (metadata . ,(cartone--meta "deny" namespace nil))
                   (spec . ((podSelector) (policyTypes . ["Ingress"]))))))))
@@ -312,7 +312,7 @@ They are problems in the words of the term."
                      (cartone-problem 'too-long :at path :what "The label cartone.avit.io/raw" :value label :limit 63
                                       :why "It is the path of the raw, joined with dots: shorter names on the path make it shorter."))))
                raws)
-     (seq-keep (pcase-lambda (`(boundary ,path))
+     (seq-keep (pcase-lambda (`(boundary ,path . ,_))
                  (let ((name (cartone--joined path)))
                    (when (> (length name) 63)
                      (cartone-problem 'too-long :at path :what "The namespace" :value name :limit 63
@@ -488,7 +488,10 @@ is the graph as `cartone-seen' gives it."
       deployments)
      (append (seq-map #'cartone--lift-edge maps)
              (seq-map (lambda (r) (cartone--lift-ingress r resources)) (cartone--of-kind "Ingress" resources)))
-     (seq-map (lambda (ns) (list 'boundary (cartone--path (cartone--label ns 'cartone.avit.io/box))))
+     (seq-map (lambda (ns)
+                (let ((asked (assq-delete-all 'cartone.avit.io/box
+                                              (copy-alist (alist-get 'labels (alist-get 'metadata ns))))))
+                  `(boundary ,(cartone--path (cartone--label ns 'cartone.avit.io/box)) ,@(and asked (list asked)))))
               (cartone--of-kind "Namespace" resources))
      (cartone--lift-raws
       given

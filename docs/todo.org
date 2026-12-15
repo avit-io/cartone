@@ -44,6 +44,9 @@ mancava a Cartone.
 - [X] Il lettore non era limitato davvero: un valore usato due volte contava una,
   e poche righe facevano calcolare senza fine.
 - [X] Il numero di una porta lo controllava solo il lettore, non =cartone-check=.
+- [X] I log di un namespace nuovo non si raccoglievano, finché qualcuno non ne
+  aggiungeva il nome a un elenco: il cluster dice le etichette di ogni scatola,
+  =(boxes :labels …)=, e sceglie per quelle.
 - [X] Lo YAML: una chiave =on= letta come booleano, una lista in una lista.
 - [ ] Le risorse di un raw vanno in un'ondata sola: se una aspetta l'altra, il
   primo tentativo fallisce e serve =retry=. Un ordine fra loro, se un caso lo chiede.

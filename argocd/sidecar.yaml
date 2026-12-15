@@ -10,7 +10,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: cartone
-        image: ghcr.io/avit-io/cartone:0.2.0 # pin it by digest: a new one may change every system
+        image: ghcr.io/avit-io/cartone:0.2.1 # pin it by digest: a new one may change every system
         command: [/var/run/argocd/argocd-cmp-server]
         env:
         - name: CARTONE_WALL

@@ -62,6 +62,14 @@
     ,cartone--annotations-word)
   "The words of an entrance: each is (WORD RIGHT-P WANTS).")
 
+(defconst cartone-box-words
+  `((:labels ,(lambda (v) (and (cartone--annotations-p v)
+                               (not (seq-some (lambda (row) (string-prefix-p "cartone.avit.io/" (symbol-name (car row)))) v))))
+             "a list of (LABEL VALUE), a symbol and a string, and none of Cartone's own"))
+  "The words of what a cluster asks of every box: each is (WORD RIGHT-P WANTS).
+A box is a namespace there, and a cluster picks its namespaces by their
+labels: whose logs are gathered, what their pods may do.")
+
 (defun cartone--words-problems (at of words table)
   "What is wrong with the plist WORDS, by TABLE.
 They are OF something, in words, at the path AT."
