@@ -9,7 +9,7 @@
   (unit ,name
         :image ,(text registry "/shop/" name ":" version)
         :provides ((http http 8080))
-        :requires ((db postgres))
+        :requires ((db postgres (DB_HOST :host) (DB_PORT :port)))
         :probes ((readiness http "/ready"))
         ,@common))
 

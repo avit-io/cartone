@@ -256,6 +256,17 @@ LABELS are those of its edge, and EXPOSURE how it is shown."
       (list (format "%s.%s.svc.cluster.local" (cartone--leaf path) (cartone--namespace path))
             (nth 2 (assq port (nth 4 (cartone-node graph path))))))))
 
+(defun cartone-tells (graph path port)
+  "How the node at PATH of GRAPH is told where what feeds its PORT is."
+  (cddr (assq port (nth 5 (cartone-node graph path)))))
+
+(defconst cartone--tells-annotation 'cartone.avit.io/tells
+  "The annotation of a binding that says how it was told, as Lisp.
+A text made of an address does not say which address: this does.")
+
+(defconst cartone--address-annotation 'cartone.avit.io/address
+  "The annotation of a binding from a raw that says its address, HOST:NUMBER.")
+
 (defun cartone--edge (graph edge)
   "The element of EDGE of GRAPH.
 Inside: a binding, the ConfigMap that tells the consumer where the provider is,
@@ -266,7 +277,8 @@ and no allowance, since there are no pods here to reach."
                (`(,ppath ,pport) provider)
                (`(,cpath ,cport) consumer)
                (labels (cartone--edge-labels provider consumer protocol))
-               (`(,host ,number) (cartone--where graph provider)))
+               (`(,host ,number) (cartone--where graph provider))
+               (tells (cartone-tells graph cpath cport)))
     (list 'edge consumer
           (if (equal cpath '(world))
               (list (cartone--ingress ppath pport (symbol-name cport) labels (car shown))
@@ -275,9 +287,12 @@ and no allowance, since there are no pods here to reach."
                                         . ((matchLabels . ((kubernetes.io/metadata.name . ,(alist-get 'namespace (car shown))))))))]
                                     labels))
             `(((apiVersion . "v1") (kind . "ConfigMap")
-               (metadata . ,(cartone--meta (cartone--binding-name cpath cport)
-                                           (cartone--namespace cpath) labels))
-               (data . ,(cartone-binding cport protocol host number)))
+               (metadata . (,@(cartone--meta (cartone--binding-name cpath cport) (cartone--namespace cpath) labels)
+                            (annotations
+                             . ((,cartone--tells-annotation . ,(let (print-length print-level) (prin1-to-string tells)))
+                                ,@(and (cartone-raw-at graph ppath)
+                                       `((,cartone--address-annotation . ,(format "%s:%s" host number))))))))
+               (data . ,(cartone-told tells host number)))
               ,@(unless (cartone-raw-at graph ppath)
                   (list (cartone--allow
                          provider (format "%s.%s" (cartone--dotted cpath) cport)
@@ -377,6 +392,10 @@ If a name passes the limits of Kubernetes, or is of two resources, it signals
   "The label NAME of RESOURCE."
   (alist-get name (alist-get 'labels (alist-get 'metadata resource))))
 
+(defun cartone--annotation (resource name)
+  "The annotation NAME of RESOURCE."
+  (alist-get name (alist-get 'annotations (alist-get 'metadata resource))))
+
 (defun cartone--path (dotted)
   "The path written DOTTED."
   (seq-map #'intern (split-string dotted "\\.")))
@@ -434,7 +453,7 @@ BINDINGS are the ConfigMaps of the wires from no unit."
            (seq-uniq
             (seq-keep (lambda (binding)
                         (when (equal (cartone--label binding 'cartone.avit.io/provider) dotted)
-                          (pcase-let ((`((,_ . ,host) (,_ . ,number) . ,_) (alist-get 'data binding)))
+                          (pcase-let ((`(,host ,number) (split-string (cartone--annotation binding cartone--address-annotation) ":")))
                             (list (intern (cartone--label binding 'cartone.avit.io/provider-port))
                                   (intern (cartone--label binding 'cartone.avit.io/protocol))
                                   (string-to-number number) host))))
@@ -444,8 +463,9 @@ BINDINGS are the ConfigMaps of the wires from no unit."
 
 (defun cartone-lift (resources)
   "The graph that RESOURCES are of: what is read back from the cluster.
-It reads the fields that Kubernetes reads, not a copy of the graph, and so it
-is the graph as `cartone-seen' gives it."
+It reads the fields that Kubernetes reads, and what they cannot say from the
+labels and the annotations of Cartone: it is the graph as `cartone-seen' gives
+it."
   (let* ((given (seq-filter (lambda (r) (cartone--label r 'cartone.avit.io/raw)) resources))
          (resources (seq-difference resources given #'eq))
          (services (cartone--of-kind "Service" resources))
@@ -481,8 +501,9 @@ is the graph as `cartone-seen' gives it."
                                                      (seq-filter (lambda (m) (equal (alist-get 'namespace (alist-get 'metadata m))
                                                                                     (cartone--namespace path)))
                                                                  maps))))
-                             (list (intern (cartone--label binding 'cartone.avit.io/consumer-port))
-                                   (intern (cartone--label binding 'cartone.avit.io/protocol)))))
+                             (cl-list* (intern (cartone--label binding 'cartone.avit.io/consumer-port))
+                                   (intern (cartone--label binding 'cartone.avit.io/protocol))
+                                   (car (read-from-string (cartone--annotation binding cartone--tells-annotation))))))
                          (alist-get 'envFrom container))
                 (cartone-lift-settings container pod beside))))
       deployments)

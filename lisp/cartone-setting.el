@@ -118,22 +118,25 @@ PLACE is :container or :pod, and FIELD a symbol; or :beside, and FIELD a kind."
 
 ;;;; The environment
 
+(defconst cartone--variable "[-._A-Za-z][-._A-Za-z0-9]*"
+  "The name of a variable of the environment.")
+
 (defun cartone--env-check (value unit)
   "What is wrong with VALUE as the environment of UNIT."
   (or (cartone--rows value (lambda (row)
                              (pcase row
                                (`(,variable ,(pred stringp))
-                                (and (symbolp variable) (cartone--like-p "[-._A-Za-z][-._A-Za-z0-9]*" variable))))))
+                                (and (symbolp variable) (cartone--like-p cartone--variable variable))))))
       (cartone--again value #'car "variable")
       ;; The environment of a container wins over its bindings, without a word.
-      (seq-mapcat (pcase-lambda (`(,port ,protocol))
-                    (let ((told (seq-map #'car (cartone-binding port protocol "" 0))))
+      (seq-mapcat (pcase-lambda (`(,port ,_ . ,tells))
+                    (let ((told (seq-map #'car-safe tells)))
                       (seq-keep (lambda (row)
                                   (when (memq (car row) told)
                                     (list row (format "The wire of the port %s already tells %s, and this would hide it."
                                                       port (car row)))))
                                 value)))
-                  (cdr (cartone-interface unit)))))
+                  (nth 5 unit))))
 
 (cartone-defsetting
  'env

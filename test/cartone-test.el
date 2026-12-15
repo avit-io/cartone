@@ -75,6 +75,14 @@
                 :by (nth (funcall pick 2) '(public private)))
           (nth (funcall pick 4) '(nil (:tls nil) (:tls "given") (:annotations ((proxied "no") (weight "255")))))))
 
+(defun cartone-test--tells (pick port)
+  "A way, that PICK chooses, to tell where PORT is."
+  (let ((variable (lambda (what) (intern (format "%s_%s" port what)))))
+    (nth (funcall pick 3)
+         `(((,(funcall variable "HOST") :host) (,(funcall variable "PORT") :port))
+           ((,(funcall variable "URL") (:text "x://" :host ":" :port "/a \"b\"")))
+           ((,(funcall variable "ONLY") :port))))))
+
 (defun cartone-test--system (seed size)
   "A system chosen by SEED, of SIZE: well wired, and closed, by construction.
 A part is wired to a source of its protocol inside, or to a port that its box
@@ -88,9 +96,10 @@ the system requires is fed by units beside it, in the box top."
            (seq-map (lambda (i) (append (list (intern (format "%s%d" prefix i)) (protocol))
                                         (and number (list (+ 8000 i)))))
                     (number-sequence 0 (1- count))))
+         (told (port) (append port (cartone-test--tells pick (car port))))
          (unit (name)
            (let ((provides (ports "a" (funcall pick 3) t)))
-             (cartone-unit name "img:1" (1+ (funcall pick 3)) provides (ports "r" (funcall pick 3))
+             (cartone-unit name "img:1" (1+ (funcall pick 3)) provides (seq-map #'told (ports "r" (funcall pick 3)))
                            (cartone-test--settings pick provides))))
          (part (name depth) (if (or (<= depth 0) (chance 2)) (unit name) (box name depth)))
          ;; Beside the PARTS, something given as it is, that may name one of the units.
@@ -215,12 +224,13 @@ the system requires is fed by units beside it, in the box top."
                              (if (not (eq p part)) p
                                (pcase-let ((`(unit ,n ,i ,r ,provides ,requires ,settings) p))
                                  (cartone-unit n i r provides
-                                               (seq-map (pcase-lambda (`(,port ,proto))
-                                                          (list port
+                                               (seq-map (pcase-lambda (`(,port ,proto . ,tells))
+                                                          (cl-list* port
                                                                 (if (eq port (cadr to))
                                                                     (or (cadr (memq proto cartone-protocols))
                                                                         (car cartone-protocols))
-                                                                  proto)))
+                                                                  proto)
+                                                                tells))
                                                         requires)
                                                settings))))
                            (nth 4 box))
@@ -523,7 +533,7 @@ A system without wires is not broken: HOW is none."
   (cartone-box* 'shop :provides '((www http :hosts ("shop.example"))) :wires '(((pg sql) (api db)) ((api http) (self www)))
                 :parts (list (cartone-unit* 'pg :image "postgres:16" :provides '((sql postgres 5432)))
                              (apply #'cartone-unit* 'api :image "shop/api:1" :provides '((http http 8080))
-                                    :requires '((db postgres)) words))))
+                                    :requires '((db postgres (DB_HOST :host) (DB_PORT :port))) words))))
 
 (ert-deftest cartone-every-setting-is-tried ()
   "A setting without samples would pass the laws without being seen."
@@ -609,7 +619,7 @@ A system without wires is not broken: HOW is none."
   "A system with a raw, cloud, with WORDS, beside the unit api that uses its sql."
   (cartone-box* 'shop :wires '(((cloud sql) (api db)))
                 :parts (list (apply #'cartone-raw* 'cloud (append words '(:provides ((sql postgres 5432 "db.example")))))
-                             (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres))))))
+                             (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))))))
 
 (defconst cartone-test--binding
   '((apiVersion . "rbac.authorization.k8s.io/v1") (kind . "ClusterRoleBinding") (metadata . ((namespace)))
@@ -625,10 +635,25 @@ A system without wires is not broken: HOW is none."
                    [((kind . "ServiceAccount") (name . "api") (namespace . "shop"))]))
     (should (equal (seq-map #'cartone-ref (cartone--of-kind "NetworkPolicy" resources)) '("NetworkPolicy/shop/deny")))))
 
-(ert-deftest cartone-a-url-has-the-scheme-of-its-protocol ()
-  (should (equal (alist-get 'PAY_URL (cartone-binding 'pay 'https "pay.example" 443)) "https://pay.example:443"))
-  (should (equal (alist-get 'PAY_URL (cartone-binding 'pay 'http "pay.example" 80)) "http://pay.example:80"))
-  (should-not (assq 'DB_URL (cartone-binding 'db 'postgres "db.example" 5432))))
+(ert-deftest cartone-a-program-is-told-as-it-asks ()
+  (should (equal (cartone-told '((PGHOST :host) (PGPORT :port) (URL (:text "https://" :host ":" :port "/v2"))) "db.example" 5432)
+                 '((PGHOST . "db.example") (PGPORT . "5432") (URL . "https://db.example:5432/v2")))))
+
+(ert-deftest cartone-bad-tells ()
+  "Each has one problem, and says it."
+  (pcase-dolist (`(,kind . ,requires)
+                 '((untold (db postgres))
+                   (bad-tell (db postgres 5432)) (bad-tell (db postgres (DB_HOST :hots))) (bad-tell (db postgres (DB_HOST "fixed")))
+                   (bad-tell (db postgres (DB_URL (:text :host 3)))) (bad-tell (db postgres (DB_URL (:text))))
+                   (bad-tell (db postgres ("DB" :host))) (bad-tell (db postgres (2DB :host)))
+                   (told-twice (db postgres (A :host) (A :port)))
+                   (told-twice (db postgres (A :host)) (cache redis (A :host)))))
+    (let ((problems (cartone-check (cartone-unit* 'api :image "shop/api:1" :requires requires))))
+      (should (equal (cons requires (seq-map #'car problems)) (list requires kind)))
+      (should (stringp (cartone-report problems)))))
+  (let ((problems (cartone-check (cartone-box* 'shop :requires '((db postgres (A :host)))))))
+    (should (memq 'box-told (seq-map #'car problems)))
+    (should (stringp (cartone-report problems)))))
 
 (ert-deftest cartone-bad-raws ()
   "Each has one problem, and says it."
@@ -657,7 +682,7 @@ A system without wires is not broken: HOW is none."
 
 (ert-deftest cartone-bad-ports ()
   (pcase-dolist (`(,word ,port) '((:provides (http http)) (:provides (http http "80")) (:provides (http http 0))
-                                  (:requires (db postgres 5432))))
+                                  (:requires (db postgres . 5432))))
     (let ((problems (cartone-check (cartone-unit* 'a :image "x" word (list port)))))
       (should (equal (list port (seq-map #'car problems)) (list port '(bad-port))))
       (should (stringp (cartone-report problems))))))

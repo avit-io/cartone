@@ -204,14 +204,10 @@ used twice is two values in what comes out, though it is made once."
 
 (defun cartone-build (form)
   "The term that FORM, data, is: (unit NAME WORDS...), (box ...) or (raw ...)."
-  (let ((requires (lambda (words)
-                    (cartone--build-list (plist-get words :requires)
-                                         (lambda (row) (and (cartone--port-p row) (null (cddr row))))
-                                         "(PORT PROTOCOL)"))))
-    (pcase (car-safe form)
+  (pcase (car-safe form)
       ('unit (let ((words (cartone--build-words form t)))
                (cartone--build-list (plist-get words :provides) #'cartone--port-p "(PORT PROTOCOL NUMBER)")
-               (funcall requires words)
+               (cartone--build-list (plist-get words :requires) #'cartone--port-p "(PORT PROTOCOL (VARIABLE VALUE)...)")
                (apply #'cartone-unit* (cadr form) words)))
       ('raw (let ((words (cartone--build-words form '(:resources :provides))))
               (cartone--build-list (plist-get words :provides) #'cartone--port-p "(PORT PROTOCOL NUMBER HOST)")
@@ -220,11 +216,13 @@ used twice is two values in what comes out, though it is made once."
       ('box (let ((words (cartone--build-words form '(:provides :requires :parts :wires))))
               (cartone-box (cadr form)
                            (cartone--build-list (plist-get words :provides) #'cartone--port-p "(PORT PROTOCOL WORDS...)")
-                           (funcall requires words)
+                           (cartone--build-list (plist-get words :requires)
+                                                (lambda (row) (and (cartone--port-p row) (null (cddr row))))
+                                                "(PORT PROTOCOL)")
                            (seq-map #'cartone-build
                                     (cartone--build-list (plist-get words :parts) #'consp "parts: units, boxes and raws"))
                            (cartone--build-list (plist-get words :wires) #'consp "(SOURCE SINK)"))))
-      (_ (cartone--refuse form "It is not a term: a term is a unit, a box or a raw.")))))
+      (_ (cartone--refuse form "It is not a term: a term is a unit, a box or a raw."))))
 
 (defun cartone-write (term)
   "TERM as data, as it is in a file: `cartone-build' gives it back."

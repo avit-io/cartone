@@ -32,22 +32,25 @@
 ;;;; Terms
 
 (defconst cartone-protocols '(http https postgres redis)
-  "The protocols a port may speak.
-A binding carries HOST and PORT, and for http and https a URL too.")
+  "The protocols a port may speak.")
 
-(defun cartone-binding (port protocol host number)
-  "What the wire that feeds PORT tells its consumer, as variables.
-The provider speaks PROTOCOL, at HOST and NUMBER."
-  (let ((variable (lambda (what) (intern (format "%s_%s" (upcase (symbol-name port)) what)))))
-    `((,(funcall variable "HOST") . ,host)
-      (,(funcall variable "PORT") . ,(number-to-string number))
-      ,@(and (memq protocol '(http https))
-             `((,(funcall variable "URL") . ,(format "%s://%s:%s" protocol host number)))))))
+(defun cartone-told (tells host number)
+  "The variables that TELLS, ((VARIABLE VALUE)...), gives to who requires a port.
+The provider is at HOST and NUMBER.  A VALUE is :host, :port, or
+\(:text PART...), its parts as one string: strings, :host and :port."
+  (cl-labels ((say (value)
+                (pcase-exhaustive value
+                  (:host host)
+                  (:port (number-to-string number))
+                  ((pred stringp) value)
+                  (`(:text . ,parts) (mapconcat #'say parts "")))))
+    (seq-map (pcase-lambda (`(,variable ,value)) (cons variable (say value))) tells)))
 
 (defun cartone-unit (name image replicas provides requires settings)
   "The unit NAME: a workload of IMAGE, in REPLICAS.
-PROVIDES are (PORT PROTOCOL NUMBER), REQUIRES (PORT PROTOCOL), and SETTINGS
-\(SETTING . VALUE), what it asks for itself: see `cartone-settings'."
+PROVIDES are (PORT PROTOCOL NUMBER), REQUIRES (PORT PROTOCOL TELL...), each TELL
+\(VARIABLE VALUE), how its program is told where the port is: see `cartone-told'.
+SETTINGS are (SETTING . VALUE), what it asks for itself: see `cartone-settings'."
   (list 'unit name image replicas provides requires settings))
 
 (defun cartone-box (name provides requires parts wires)
@@ -111,7 +114,8 @@ Each is a list of (PORT PROTOCOL)."
                  (`(unit ,_ ,_ ,_ ,provides ,requires ,_) (cons provides requires))
                  (`(raw ,_ ,_ ,provides) (list provides))
                  (`(box ,_ ,provides ,requires ,_ ,_) (cons provides requires)))))
-    (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides) requires)))
+    (let ((seen (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol))))
+      (cons (seq-map seen provides) (seq-map seen requires)))))
 
 (defun cartone-closed-p (term)
   "Whether TERM requires nothing: it is a system, and it can be lowered."

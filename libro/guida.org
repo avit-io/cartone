@@ -13,11 +13,21 @@ Un'unità con la porta che chiede, e nella scatola il filo da chi lo offre
 #+begin_src emacs-lisp :eval no
 (cartone-box* 'shop
   :parts (list (cartone-unit* 'pg  :image "postgres:16" :provides '((sql postgres 5432)))
-               (cartone-unit* 'api :image "shop/api:1"  :requires '((db postgres))))
+               (cartone-unit* 'api :image "shop/api:1"  :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))))
   :wires '(((pg sql) (api db))))
 #+end_src
 
-L'api legge =DB_HOST= e =DB_PORT= dal suo ambiente (capitolo 3).
+L'api legge =DB_HOST= e =DB_PORT= dal suo ambiente (capitolo 3). I nomi li sa
+chi ha scritto il programma, e si dicono sempre: senza, è un problema. Un
+valore può essere un testo fatto dell'indirizzo:
+
+#+begin_src emacs-lisp
+(cartone-told '((PGHOST :host) (DB_URL (:text "postgres://" :host ":" :port "/shop")))
+              "db.example" 5432)
+#+end_src
+
+#+RESULTS:
+: ((PGHOST . "db.example") (DB_URL . "postgres://db.example:5432/shop"))
 
 * Lo stesso database a due
 
@@ -128,7 +138,7 @@ copre una di un filo, per esempio, Kubernetes la prende senza dire niente:
 (require 'cartone-check)
 (princ (cartone-report
         (cartone-check
-         (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres))
+         (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))
                         :env '((DB_HOST "localhost"))))))
 #+end_src
 
@@ -170,7 +180,7 @@ due. Per i fili è una parte come le altre:
                                     (subjects . [((kind . "ServiceAccount")
                                                   (name . (:name api))
                                                   (namespace . (:namespace)))]))))
-                    (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres)) :account nil))
+                    (cartone-unit* 'api :image "shop/api:1" :requires '((db postgres (DB_HOST :host) (DB_PORT :port))) :account nil))
        :wires '(((cloud sql) (api db)))))))))
 #+end_src
 
@@ -202,6 +212,9 @@ metadata:
     cartone.avit.io/consumer: shop.api
     cartone.avit.io/consumer-port: db
     cartone.avit.io/protocol: postgres
+  annotations:
+    cartone.avit.io/tells: "((DB_HOST :host) (DB_PORT :port))"
+    cartone.avit.io/address: db.example:5432
 data:
   DB_HOST: db.example
   DB_PORT: "5432"

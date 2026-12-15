@@ -16,7 +16,7 @@ controller.
                  :provides '((sql postgres 5432)))
                (cartone-unit* 'web :image "shop/web:1.4" :replicas 3
                  :provides '((http http 8080))
-                 :requires '((pay http)))
+                 :requires '((pay http (PAY_URL (:text "http://" :host ":" :port)))))
                shop-payments)                       ; una scatola: api e worker, nascosti
   :wires '(((pg sql) (payments db))
            ((payments api) (web pay))
