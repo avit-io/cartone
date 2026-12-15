@@ -45,9 +45,6 @@
 (defun cartone--namespace (path) (cartone--joined (butlast path)))
 (defun cartone--leaf (path) (symbol-name (car (last path))))
 
-(defconst cartone-ingress-namespace "ingress"
-  "The namespace from which the world comes in.")
-
 (defun cartone--meta (name namespace labels)
   "The metadata of a resource called NAME in NAMESPACE, with LABELS."
   `((name . ,name) ,@(and namespace `((namespace . ,namespace))) (labels . ,labels)))
@@ -206,16 +203,20 @@ The edge speaks PROTOCOL."
                (policyTypes . ["Ingress"])
                (ingress . [((from . ,from) (ports . [((port . ,(symbol-name pport)))]))]))))))
 
-(defun cartone--ingress (ppath pport name labels)
+(defun cartone--ingress (ppath pport name labels exposure)
   "The Ingress NAME that sends the world to PPORT of the node at PPATH.
-LABELS are those of its edge."
+LABELS are those of its edge, and EXPOSURE how it is shown."
   (let* ((port `((name . ,(symbol-name pport))))
          (service `((name . ,(cartone--leaf ppath)) (port . ,port)))
          (path `((path . "/") (pathType . "Prefix") (backend . ((service . ,service)))))
-         (rule `((http . ((paths . ,(vector path)))))))
-    `((apiVersion . "networking.k8s.io/v1") (kind . "Ingress")
-      (metadata . ,(cartone--meta name (cartone--namespace ppath) labels))
-      (spec . ((rules . ,(vector rule)))))))
+         (rule (lambda (host) `((host . ,host) (http . ((paths . ,(vector path))))))))
+    (let-alist exposure
+      `((apiVersion . "networking.k8s.io/v1") (kind . "Ingress")
+        (metadata . (,@(cartone--meta name (cartone--namespace ppath) labels)
+                     ,@(and .annotations `((annotations . ,.annotations)))))
+        (spec . (,@(and .class `((ingressClassName . ,.class)))
+                 (rules . ,(vconcat (seq-map rule .hosts)))
+                 ,@(and .tls `((tls . [((hosts . ,(vconcat .hosts)) (secretName . ,.tls))])))))))))
 
 (defun cartone--where (graph provider)
   "Where PROVIDER of GRAPH, (PATH PORT), answers: (HOST NUMBER)."
@@ -231,17 +232,17 @@ Inside: a binding, the ConfigMap that tells the consumer where the provider is,
 and an allowance, the NetworkPolicy that lets it in.  To the world: an Ingress,
 and the allowance for the namespace of the ingress.  From a raw: the binding,
 and no allowance, since there are no pods here to reach."
-  (pcase-let* ((`(edge ,provider ,consumer ,protocol) edge)
+  (pcase-let* ((`(edge ,provider ,consumer ,protocol . ,shown) edge)
                (`(,ppath ,pport) provider)
                (`(,cpath ,cport) consumer)
                (labels (cartone--edge-labels provider consumer protocol))
                (`(,host ,number) (cartone--where graph provider)))
     (list 'edge consumer
           (if (equal cpath '(world))
-              (list (cartone--ingress ppath pport (symbol-name cport) labels)
+              (list (cartone--ingress ppath pport (symbol-name cport) labels (car shown))
                     (cartone--allow provider (format "world.%s" cport)
                                     `[((namespaceSelector
-                                        . ((matchLabels . ((kubernetes.io/metadata.name . ,cartone-ingress-namespace))))))]
+                                        . ((matchLabels . ((kubernetes.io/metadata.name . ,(alist-get 'namespace (car shown))))))))]
                                     labels))
             `(((apiVersion . "v1") (kind . "ConfigMap")
                (metadata . ,(cartone--meta (cartone--binding-name cpath cport)
@@ -354,6 +355,33 @@ If a name passes the limits of Kubernetes, or is of two resources, it signals
   "The RESOURCES of KIND."
   (seq-filter (lambda (r) (equal (alist-get 'kind r) kind)) resources))
 
+(defun cartone--lift-edge (resource)
+  "The edge whose labels RESOURCE has."
+  (cl-flet ((end (path port)
+              (list (cartone--path (cartone--label resource path)) (intern (cartone--label resource port)))))
+    (list 'edge
+          (end 'cartone.avit.io/provider 'cartone.avit.io/provider-port)
+          (end 'cartone.avit.io/consumer 'cartone.avit.io/consumer-port)
+          (intern (cartone--label resource 'cartone.avit.io/protocol)))))
+
+(defun cartone--lift-ingress (ingress resources)
+  "The edge to the world that INGRESS is of, among RESOURCES, with its exposure.
+From where the world comes is in the NetworkPolicy that lets it in."
+  (let* ((labels (lambda (r) (alist-get 'labels (alist-get 'metadata r))))
+         (allowance (seq-find (lambda (r) (equal (funcall labels r) (funcall labels ingress)))
+                              (cartone--of-kind "NetworkPolicy" resources)))
+         (peer (aref (alist-get 'from (aref (alist-get 'ingress (alist-get 'spec allowance)) 0)) 0))
+         (spec (alist-get 'spec ingress))
+         (tls (alist-get 'tls spec)))
+    (append
+     (cartone--lift-edge ingress)
+     `(((hosts . ,(seq-map (lambda (rule) (alist-get 'host rule)) (alist-get 'rules spec)))
+        (namespace . ,(alist-get 'kubernetes.io/metadata.name
+                                 (alist-get 'matchLabels (alist-get 'namespaceSelector peer))))
+        (class . ,(alist-get 'ingressClassName spec))
+        (tls . ,(and tls (alist-get 'secretName (aref tls 0))))
+        (annotations . ,(alist-get 'annotations (alist-get 'metadata ingress))))))))
+
 (defun cartone--lift-raws (given bindings)
   "The raws whose resources are GIVEN, and that are told by BINDINGS.
 BINDINGS are the ConfigMaps of the wires from no unit."
@@ -428,14 +456,8 @@ is the graph as `cartone-seen' gives it."
                          (alist-get 'envFrom container))
                 (cartone-lift-settings container pod beside))))
       deployments)
-     (seq-map (lambda (r)
-                (list 'edge
-                      (list (cartone--path (cartone--label r 'cartone.avit.io/provider))
-                            (intern (cartone--label r 'cartone.avit.io/provider-port)))
-                      (list (cartone--path (cartone--label r 'cartone.avit.io/consumer))
-                            (intern (cartone--label r 'cartone.avit.io/consumer-port)))
-                      (intern (cartone--label r 'cartone.avit.io/protocol))))
-              (append maps (cartone--of-kind "Ingress" resources)))
+     (append (seq-map #'cartone--lift-edge maps)
+             (seq-map (lambda (r) (cartone--lift-ingress r resources)) (cartone--of-kind "Ingress" resources)))
      (seq-map (lambda (ns) (list 'boundary (cartone--path (cartone--label ns 'cartone.avit.io/box))))
               (cartone--of-kind "Namespace" resources))
      (cartone--lift-raws

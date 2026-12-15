@@ -40,8 +40,70 @@ Una scatola può offrire ciò che chiede: =((self db) (self db2))=, con
 
 * Esporre al mondo
 
-Ciò che il sistema, la scatola in cima, offre va al mondo: un Ingress e
-la NetworkPolicy che fa entrare dal namespace =ingress= (capitolo 3).
+Ciò che il sistema, la scatola in cima, offre va al mondo, e dice con che
+host e da quale ingresso. Che cosa sia quell'ingresso non è del sistema, è
+del cluster, e lo dice il muro: lo stesso sistema va su cluster diversi.
+
+#+begin_src emacs-lisp :results output vector
+(require 'cartone-spolvero)
+
+(defconst guida-wall
+  '((public  :namespace "ingress" :class "public" :tls t
+             :annotations ((cert-manager.io/cluster-issuer "acme")))
+    (private :namespace "ingress" :class "private"))
+  "Gli ingressi di un cluster.")
+
+(princ
+ (cartone-yaml
+  (seq-filter
+   (lambda (r) (equal (alist-get 'kind r) "Ingress"))
+   (cartone-spolvero
+    (cartone-graph
+     (cartone-box* 'shop
+       :provides '((www http :hosts ("shop.example") :by public))
+       :parts (list (cartone-unit* 'web :image "shop/web:1" :provides '((http http 8080))))
+       :wires '(((web http) (self www))))
+     guida-wall)))))
+#+end_src
+
+#+RESULTS:
+#+begin_example
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: www
+  namespace: shop
+  labels:
+    cartone.avit.io/provider: shop.web
+    cartone.avit.io/provider-port: http
+    cartone.avit.io/consumer: world
+    cartone.avit.io/consumer-port: www
+    cartone.avit.io/protocol: http
+  annotations:
+    cert-manager.io/cluster-issuer: acme
+spec:
+  ingressClassName: public
+  rules:
+  - host: shop.example
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              name: http
+  tls:
+  - hosts: [shop.example]
+    secretName: www-tls
+#+end_example
+Da ogni ingresso nascono un Ingress e la NetworkPolicy che fa entrare dal
+suo namespace (capitolo 3). Le altre parole della porta sono =:tls= (=t=,
+il nome di un Secret, o =nil=) e =:annotations=, che vincono su quelle
+dell'ingresso. Mostrare la stessa cosa dentro e fuori sono due porte, con
+due fili dalla stessa sorgente. Senza un muro c'è un ingresso solo, dal
+namespace =ingress=.
 
 * Ciò che un'unità vuole per sé
 

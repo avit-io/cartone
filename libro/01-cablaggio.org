@@ -118,7 +118,7 @@ Il negozio mette insieme un postgres, un front web e i pagamenti:
 #+RESULTS:
 #+begin_example
 (cartone-box* 'shop
-  :provides '((www http))
+  :provides '((www http :hosts ("shop.example")))
   :parts (list (cartone-unit* 'pg :image "postgres:16"
                  :provides '((sql postgres 5432)))
                (cartone-unit* 'web :image "shop/web:1.4" :replicas 3

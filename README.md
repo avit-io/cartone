@@ -11,7 +11,7 @@ controller.
 
 ```elisp
 (cartone-box* 'shop
-  :provides '((www http))
+  :provides '((www http :hosts ("shop.example")))
   :parts (list (cartone-unit* 'pg :image "postgres:16"
                  :provides '((sql postgres 5432)))
                (cartone-unit* 'web :image "shop/web:1.4" :replicas 3
@@ -81,6 +81,7 @@ che cosa scrivere, caso per caso, lo dice [la guida](libro/guida.org).
 | `cartone`           | i termini, l'interfaccia, il fold, `cartone-inline`, `cartone-source` |
 | `cartone-setting`   | ciò che un'unità vuole per sé, a schede: ambiente, risorse, probe, identità |
 | `cartone-check`     | i problemi come valori, il loro testo, il rimedio                  |
+| `cartone-world`     | come entra il mondo: gli host del sistema, gli ingressi del cluster |
 | `cartone-graph`     | il grafo di un sistema                                             |
 | `cartone-spolvero`  | le risorse per elementi, i limiti di Kubernetes, lift, raggiungibilità, YAML, Mermaid |
 | `cartone-plan`      | il piano da un grafo a un altro                                    |

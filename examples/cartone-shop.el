@@ -21,7 +21,7 @@ Only the api is seen from outside.")
 (defconst shop-v1
   (cartone-box*
    'shop
-   :provides '((www http))
+   :provides '((www http :hosts ("shop.example")))
    :parts (list (cartone-unit* 'pg :image "postgres:16"
                                :provides '((sql postgres 5432)))
                 (cartone-unit* 'web :image "shop/web:1.4" :replicas 3
@@ -36,7 +36,7 @@ Only the api is seen from outside.")
 (defconst shop-v2
   (cartone-box*
    'shop
-   :provides '((www http))
+   :provides '((www http :hosts ("shop.example")))
    :parts (list (cartone-unit* 'pg :image "postgres:16"
                                :provides '((sql postgres 5432)))
                 (cartone-unit* 'pgpay :image "postgres:16"

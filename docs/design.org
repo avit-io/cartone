@@ -87,6 +87,14 @@ che si abbassa si rilegge uguale, e due schede non scrivono lo stesso
 campo. Ciò che è comune a più unità o cambia con l'ambiente non è affare
 delle schede: è una funzione di Lisp che dà il termine.
 
+* Il mondo
+
+Il sistema dice gli host e il nome di un ingresso; il /muro/, l'elenco
+degli ingressi di un cluster, dice che cosa è: da quale namespace entra il
+mondo, la classe, se c'è un certificato, le annotazioni. Nessun controller
+è noto al codice. =cartone-graph= unisce i due, e l'arco verso il mondo
+porta il risultato, quindi nessun'altra lettura ha bisogno del muro.
+
 * Ciò che non è nostro
 
 Un /raw/ non gira qui: dà risorse come sono, e porte con il loro indirizzo.
@@ -121,6 +129,13 @@ uno, lo dà come valore (=:fix=, applicato da =cartone-mend=).
 | =bad-address=  | una porta di un raw      | —                                |
 | =no-unit=      | un nome detto da un raw  | l'unità più vicina, nel testo    |
 | =raw-to-world= | un raw offerto al mondo  | —                                |
+| =bad-word=     | una parola del mondo     | —                                |
+| =no-word=      | una parola del mondo     | la più vicina, nel testo         |
+| =no-host=      | una porta senza host     | dove scriverlo, nel testo        |
+| =no-entrance=  | un ingresso che il muro non ha | il più vicino, nel testo   |
+| =not-for-the-world= | una porta che non parla http | —                        |
+| =shared-host=  | due porte, un host       | —                                |
+| =not-the-system= | parole del mondo in una scatola interna | —             |
 | =same-name=    | due risorse, un nome     | —                                |
 | =no-protocol=  | una porta                | il più vicino, detto nel testo   |
 | =not-a-wire=   | un filo                  | —                                |

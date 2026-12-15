@@ -38,7 +38,7 @@ chi offre alla porta di chi chiede, e le scatole restano come confini.
 (edge ((shop pg) sql) ((shop payments api) db) postgres)
 (edge ((shop pg) sql) ((shop payments worker) db) postgres)
 (edge ((shop payments api) http) ((shop web) pay) http)
-(edge ((shop web) http) ((world) www) http)
+(edge ((shop web) http) ((world) www) http ((hosts "shop.example") (namespace . "ingress") (class) (tls) (annotations)))
 (boundary (shop))
 (boundary (shop payments))
 #+end_example

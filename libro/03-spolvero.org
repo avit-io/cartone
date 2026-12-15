@@ -167,7 +167,7 @@ prima di dare le risorse, e lo dice nelle parole del termine:
       (cartone-box* 'shop
                     :parts (list (cartone-unit* 'api :image "shop/api:1"
                                                 :provides '((administration http 9000))))
-                    :provides '((admin http))
+                    :provides '((admin http :hosts ("admin.example")))
                     :wires '(((api administration) (self admin))))))
   (cartone-wrong (princ (cartone-report (cadr err)))))
 #+end_src

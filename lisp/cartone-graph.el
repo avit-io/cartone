@@ -21,6 +21,7 @@
 (require 'cartone)
 (require 'cartone-check)
 (require 'cartone-setting)
+(require 'cartone-world)
 
 (defun cartone--unit-reading (path term)
   "The reading of the unit TERM at PATH."
@@ -94,18 +95,21 @@ It says who inside needs it."
                                                                    (alist-get port ins))))
                                                   requires)))))))
 
-(defun cartone-graph (term)
-  "The graph of the system TERM: (graph NODES EDGES BOUNDARIES RAWS).
+(defun cartone-graph (term &optional wall)
+  "The graph of the system TERM on WALL: (graph NODES EDGES BOUNDARIES RAWS).
 A node is (node PATH IMAGE REPLICAS PROVIDES REQUIRES SETTINGS), an edge
 \(edge (PATH PORT) (PATH PORT) PROTOCOL) from who provides to who consumes, a
 boundary (boundary PATH), a raw
 (raw PATH RESOURCES PROVIDES).  What TERM provides is consumed by the world, the
-path (world).  A box at the top is needed: it is the namespace of its units."
+path (world), and its edge has one more, the exposure: how WALL shows it, or
+`cartone-plain-wall'.  A box at the top is needed: it is the namespace of its
+units."
   (cartone-ensure (cartone-check term))
   (cartone-ensure (and (not (eq (car term) 'box))
                        (list (cartone-problem 'not-a-box :at (list (cartone-name term))))))
   (cartone-ensure (cartone-open term))
-  (let* ((reading (cartone--reading term)) (raws (plist-get reading :raws)))
+  (let* ((reading (cartone--reading term)) (raws (plist-get reading :raws))
+         (exposures (cartone-exposures term (or wall cartone-plain-wall))))
     (cartone-ensure
      (seq-keep (pcase-lambda (`(,port at ,path ,_))
                  (when (assoc path (seq-map #'cdr raws))
@@ -116,7 +120,8 @@ path (world).  A box at the top is needed: it is the namespace of its units."
           (append (plist-get reading :edges)
                   (seq-map (pcase-lambda (`(,port at ,ppath ,pport))
                              (list 'edge (list ppath pport) (list '(world) port)
-                                   (cadr (assq port (car (cartone-interface term))))))
+                                   (cadr (assq port (car (cartone-interface term))))
+                                   (alist-get port exposures)))
                            (plist-get reading :outs)))
           (plist-get reading :boundaries)
           raws)))

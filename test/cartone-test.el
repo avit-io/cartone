@@ -61,6 +61,17 @@
     ,@(and unit `(((apiVersion . "v1") (kind . "ConfigMap") (metadata . ((name . "more")))
                    (data . ((who . (:name ,unit)))))))))
 
+(defconst cartone-test--wall
+  '((public :namespace "edge" :class "public" :tls t :annotations ((issuer "acme") (proxied "yes")))
+    (private :namespace "inside"))
+  "A wall with two entrances that are not alike.")
+
+(defun cartone-test--words (pick port)
+  "Words for the world that PICK chooses, for PORT."
+  (append (list :hosts (seq-take (list (format "%s.example" port) (format "*.%s.example" port)) (1+ (funcall pick 2)))
+                :by (nth (funcall pick 2) '(public private)))
+          (nth (funcall pick 4) '(nil (:tls nil) (:tls "given") (:annotations ((proxied "no") (weight "255")))))))
+
 (defun cartone-test--system (seed size)
   "A system chosen by SEED, of SIZE: well wired, and closed, by construction.
 A part is wired to a source of its protocol inside, or to a port that its box
@@ -129,9 +140,10 @@ the system requires is fed by units beside it, in the box top."
              (cartone-box name (reverse provides) (reverse requires) parts (reverse wires)))))
       (let* ((system (box 'sys (max 1 (min 3 (/ (1+ size) 4)))))
              (interface (cartone-interface system))
-             (passed (seq-map #'cdr (cartone-passes system))))
+             (passed (seq-map #'cdr (cartone-passes system)))
+             (shown (seq-filter (lambda (p) (eq (cadr p) 'http)) (car interface))))
         (cartone-box
-         'top (car interface) nil
+         'top (seq-map (lambda (p) (append p (cartone-test--words pick (car p)))) shown) nil
          (cons system
                (seq-map-indexed (pcase-lambda (`(,port ,proto) i)
                                   (let ((name (intern (format "f%d" i))))
@@ -143,7 +155,7 @@ the system requires is fed by units beside it, in the box top."
                                 (cdr interface)))
          (append
           (seq-map (pcase-lambda (`(,port ,_)) (list (list 'sys port) (list 'self port)))
-                   (car interface))
+                   shown)
           (seq-map-indexed (pcase-lambda (`(,port ,_) i)
                              (list (list (intern (format "f%d" i)) 'a) (list 'sys port)))
                            (cdr interface))))))))
@@ -270,8 +282,8 @@ A system without wires is not broken: HOW is none."
         (seq-every-p (lambda (name)
                        (let ((opened (cartone-inline term name)))
                          (and (null (cartone-check opened))
-                              (equal (cartone-test--flat-graph (cartone-graph term))
-                                     (cartone-test--flat-graph (cartone-graph opened))))))
+                              (equal (cartone-test--flat-graph (cartone-graph term cartone-test--wall))
+                                     (cartone-test--flat-graph (cartone-graph opened cartone-test--wall))))))
                      boxes))))
 
    (sinopia-law
@@ -279,7 +291,7 @@ A system without wires is not broken: HOW is none."
     "No two resources have one name: names made by parts do not collide."
     (list (cartone-test--gen))
     (lambda (term)
-      (let ((refs (seq-map #'cartone-ref (cartone-spolvero (cartone-graph term)))))
+      (let ((refs (seq-map #'cartone-ref (cartone-spolvero (cartone-graph term cartone-test--wall)))))
         (= (length refs) (length (seq-uniq refs))))))
 
    (sinopia-law
@@ -287,7 +299,7 @@ A system without wires is not broken: HOW is none."
     "Who may talk to whom, by the NetworkPolicies, is who is wired to whom."
     (list (cartone-test--gen))
     (lambda (term)
-      (let ((graph (cartone-graph term)))
+      (let ((graph (cartone-graph term cartone-test--wall)))
         (equal (cartone-reach (cartone-spolvero graph)) (cartone-wiring graph)))))
 
    (sinopia-law
@@ -295,7 +307,7 @@ A system without wires is not broken: HOW is none."
     "The graph is read back from its resources, as they can tell it."
     (list (cartone-test--gen))
     (lambda (term)
-      (let ((graph (cartone-graph term)))
+      (let ((graph (cartone-graph term cartone-test--wall)))
         (equal (cartone-graph-canonical (cartone-lift (cartone-spolvero graph)))
                (cartone-graph-canonical (cartone-seen graph))))))
 
@@ -304,7 +316,7 @@ A system without wires is not broken: HOW is none."
     "From what is read back to the graph it came from the plan is empty."
     (list (cartone-test--gen))
     (lambda (term)
-      (let ((graph (cartone-graph term)))
+      (let ((graph (cartone-graph term cartone-test--wall)))
         (null (cartone-plan (cartone-lift (cartone-spolvero graph)) graph)))))
 
    (sinopia-law
@@ -312,7 +324,7 @@ A system without wires is not broken: HOW is none."
     "The plan from one graph to another brings the resources of the first to those of the second."
     (list (cartone-test--gen) (cartone-test--gen))
     (lambda (a b)
-      (let ((ga (cartone-graph a)) (gb (cartone-graph b)))
+      (let ((ga (cartone-graph a cartone-test--wall)) (gb (cartone-graph b cartone-test--wall)))
         (equal (seq-sort-by #'cartone-ref #'string<
                             (cartone-perform (cartone-plan ga gb) (cartone-spolvero ga)))
                (seq-sort-by #'cartone-ref #'string< (cartone-spolvero gb))))))
@@ -321,7 +333,7 @@ A system without wires is not broken: HOW is none."
     'cartone-law-plan-still
     "From a graph to itself the plan is empty."
     (list (cartone-test--gen))
-    (lambda (term) (let ((graph (cartone-graph term))) (null (cartone-plan graph graph)))))))
+    (lambda (term) (let ((graph (cartone-graph term cartone-test--wall))) (null (cartone-plan graph graph)))))))
 
 ;;;; The laws of the problems
 
@@ -373,7 +385,7 @@ A system without wires is not broken: HOW is none."
     "Whatever resource the cluster refuses, it is said as an element of the term, at a place of the term."
     (list (cartone-test--gen) (sinopia-gen-nat))
     (lambda (term n)
-      (let* ((graph (cartone-graph term))
+      (let* ((graph (cartone-graph term cartone-test--wall))
              (resources (cartone-spolvero graph))
              (ref (cartone-ref (nth (% n (length resources)) resources)))
              (problem (cartone-explain graph `(refused ,ref ((reason . "Invalid") (message . "no"))))))
@@ -387,7 +399,7 @@ A system without wires is not broken: HOW is none."
     "A unit that waits is said with what it reads from each of its wires."
     (list (cartone-test--gen))
     (lambda (term)
-      (let ((graph (cartone-graph term)))
+      (let ((graph (cartone-graph term cartone-test--wall)))
         (seq-every-p
          (lambda (node)
            (let* ((ref (format "Deployment/%s/%s" (cartone--namespace (nth 1 node)) (cartone--leaf (nth 1 node))))
@@ -466,7 +478,7 @@ A system without wires is not broken: HOW is none."
 
 (defun cartone-test--unit (&rest words)
   "A system of one unit, api, with WORDS."
-  (cartone-box* 'shop :provides '((www http)) :wires '(((pg sql) (api db)) ((api http) (self www)))
+  (cartone-box* 'shop :provides '((www http :hosts ("shop.example"))) :wires '(((pg sql) (api db)) ((api http) (self www)))
                 :parts (list (cartone-unit* 'pg :image "postgres:16" :provides '((sql postgres 5432)))
                              (apply #'cartone-unit* 'api :image "shop/api:1" :provides '((http http 8080))
                                     :requires '((db postgres)) words))))
@@ -592,10 +604,55 @@ A system without wires is not broken: HOW is none."
 (ert-deftest cartone-a-raw-is-not-for-the-world ()
   (should (equal (seq-map #'car (cadr (should-error
                                       (cartone-graph
-                                       (cartone-box* 'shop :provides '((www http)) :wires '(((cloud site) (self www)))
+                                       (cartone-box* 'shop :provides '((www http :hosts ("shop.example"))) :wires '(((cloud site) (self www)))
                                                      :parts (list (cartone-raw* 'cloud :provides '((site http 80 "site.example"))))))
                                       :type 'cartone-wrong)))
                  '(raw-to-world))))
+
+;;;; The world
+
+(defun cartone-test--shown (&rest provides)
+  "A system of one unit, web, that shows PROVIDES, all from its port http."
+  (cartone-box* 'shop :provides provides
+                :parts (list (cartone-unit* 'web :image "shop/web:1" :provides '((http http 8080) (sql postgres 5432))))
+                :wires (seq-map (lambda (p) (list (list 'web (if (eq (cadr p) 'http) 'http 'sql)) (list 'self (car p)))) provides)))
+
+(ert-deftest cartone-the-wall-says-what-an-entrance-is ()
+  (let* ((exposure (lambda (wall &rest words)
+                     (nth 4 (car (nth 2 (cartone-graph (cartone-test--shown `(www http :hosts ("shop.example") ,@words)) wall)))))))
+    (should (equal (funcall exposure cartone-test--wall :by 'public :annotations '((proxied "no")))
+                   '((hosts "shop.example") (namespace . "edge") (class . "public") (tls . "www-tls")
+                     (annotations (proxied . "no") (issuer . "acme")))))
+    (should (equal (funcall exposure nil)
+                   '((hosts "shop.example") (namespace . "ingress") (class) (tls) (annotations))))))
+
+(ert-deftest cartone-what-cannot-be-shown ()
+  "Each has one problem, and says it."
+  (pcase-dolist (`(,kind . ,provides)
+                 '((no-host (www http :by public)) (no-entrance (www http :hosts ("a.example")))
+                   (no-entrance (www http :hosts ("a.example") :by publik))
+                   (not-for-the-world (db postgres :hosts ("a.example") :by public))
+                   (shared-host (www http :hosts ("a.example") :by public) (api http :hosts ("a.example") :by public))
+                   (bad-word (www http :hosts "a.example")) (bad-word (www http :hosts ("http://a.example")))
+                   (bad-word (www http :hosts)) (no-word (www http :host ("a.example")))))
+    (let ((problems (cadr (should-error (cartone-graph (apply #'cartone-test--shown provides) cartone-test--wall)
+                                        :type 'cartone-wrong))))
+      (should (equal (cons provides (seq-map #'car problems)) (list provides kind)))
+      (should (stringp (cartone-report problems)))))
+  ;; Two entrances may have one host: the same name, from inside and from outside.
+  (should (cartone-graph (cartone-test--shown '(www http :hosts ("a.example") :by public) '(in http :hosts ("a.example") :by private))
+                         cartone-test--wall)))
+
+(ert-deftest cartone-only-the-system-is-shown ()
+  (let ((term (cartone-box* 'top :parts (list (cartone-test--shown '(www http :hosts ("a.example")))))))
+    (should (equal (seq-map #'car (cadr (should-error (cartone-graph term) :type 'cartone-wrong))) '(not-the-system)))))
+
+(ert-deftest cartone-a-wall-is-checked ()
+  (pcase-dolist (`(,kind . ,wall)
+                 '((bad-word (a :class "x")) (bad-word (a :namespace "Edge")) (no-word (a :namespace "x" :clas "y"))
+                   (twice (a :namespace "x") (a :namespace "y"))))
+    (should (equal (cons wall (seq-map #'car (cartone-check-wall wall))) (list wall kind)))
+    (should (stringp (cartone-report (cartone-check-wall wall))))))
 
 ;;;; The YAML
 

@@ -18,14 +18,14 @@ commit, con le leggi che reggono e il libro aggiornato.
 | autoscaling                                               | manca                                         | 2    |
 | metriche raccolte da fuori                                | manca, e la NetworkPolicy le blocca           | 2    |
 | CRD, risorse d'altri, database gestiti                    | c'è                                           | 3    |
-| host, TLS, classe dell'Ingress, più endpoint, pesi DNS    | manca: l'Ingress è senza host                 | 4    |
+| host, TLS, classe dell'Ingress, più endpoint, pesi DNS    | c'è                                           | 4    |
 | job a orario                                              | manca                                         | 5    |
 | segreti                                                   | manca                                         | 6    |
 | consegna via GitOps                                       | manca                                         | 7    |
 
 Il primo banco di prova è un servizio web interno, piccolo: una replica, nessuno
-stato, nessun segreto, un utente non root. Il suo carico si scrive già tutto; gli
-mancano le fasi 4 e 7, che vengono quindi prima della 2. Un worker con
+stato, nessun segreto, un utente non root. Si scrive già tutto, e
+gli manca la fase 7, che viene quindi prima della 2. Un worker con
 repliche elastiche vuole le fasi 2 e 7.
 
 * DONE Fase 0: lo YAML dice il vero
@@ -72,16 +72,16 @@ repliche elastiche vuole le fasi 2 e 7.
 - [ ] Un raw non può nominare un altro raw (una ClusterRoleBinding e il suo ClusterRole
   stanno insieme, e il nome si scrive due volte): solo se un caso lo chiede.
 
-* TODO Fase 4: il mondo
+* DONE Fase 4: il mondo
 
-- [ ] =cartone-ingress-namespace= è una costante: dove sta chi fa entrare il mondo lo
+- [X] =cartone-ingress-namespace= è una costante: dove sta chi fa entrare il mondo lo
   dice il cluster, e va dato da fuori.
-- [ ] La porta che il sistema in cima offre prende opzioni: =:hosts :class :tls
+- [X] La porta che il sistema in cima offre prende opzioni: =:hosts :class :tls
   :annotations=. =cartone-interface= le toglie; su una scatola interna sono un
   problema.
-- [ ] Un Ingress per porta, con regole per host e TLS. Interno ed esterno sono due
+- [X] Un Ingress per porta, con regole per host e TLS. Interno ed esterno sono due
   porte sulla stessa sorgente; pesi DNS, redirect e CORS sono annotazioni.
-- [ ] Problemi: un host due volte; una porta non http verso il mondo; http verso il
+- [X] Problemi: un host due volte; una porta non http verso il mondo; http verso il
   mondo senza host.
 
 * TODO Fase 5: job a orario
@@ -109,8 +109,13 @@ repliche elastiche vuole le fasi 2 e 7.
   pubblicata dalla CI a ogni versione. È un sidecar del repo-server, con il suo
   =plugin.yaml= (/config management plugin/): riconosce la cartella da un file
   =cartone.el=, e l'ambiente arriva come parametro dell'Application.
-- [ ] Il plugin valuta Lisp preso da git: solo repository fidati, nessuna credenziale nel
-  sidecar, utente non root, un limite di tempo. La versione dell'immagine è fissata:
+- [ ] *Chiuso a Cartone.* Ciò che sta in git si legge come dato e non si valuta come Lisp:
+  un lettore suo conosce =unit=, =box=, =raw=, il muro, e =define= con parametri per
+  gli ambienti e ciò che è comune. Nessun =eval=, niente file, processi o rete, e
+  nessuna ricorsione, quindi finisce sempre. Ogni altra forma è un problema, detto
+  come gli altri. Le schede nuove stanno nell'immagine, non in git.
+- [ ] *Nessuna credenziale:* il sidecar non monta il token del ServiceAccount né Secret, gira
+  non root, con il disco in sola lettura, un limite di tempo e di memoria. La versione dell'immagine è fissata:
   cambiarla può cambiare ciò che Argo applica a tutti.
 - [ ] Nella PR si vede il termine e non lo YAML: un controllo della CI chiama lo stesso
   comando, e scrive =cartone-plan= dal ramo principale alla PR.
@@ -128,6 +133,21 @@ repliche elastiche vuole le fasi 2 e 7.
 - [ ] Migrare affiancando, mai sopra: nomi e namespace cambiano, e il selettore di
   un Deployment è immutabile. Un worker si ferma di là prima di partire di
   qua, se il lavoro doppio fa danno.
+
+* TODO Fase 9: fra sistemi
+
+Oggi un sistema è chiuso, e ciò che gli sta intorno è un =raw=: chi offre non sa chi
+lo chiede. Le scatole però si compongono già, e un sistema è una scatola.
+
+- [ ] Un sistema può restare aperto: dice che cosa chiede e che cosa offre agli altri.
+  Si controlla e si rilascia da solo, e la sua interfaccia è ciò che pubblica.
+- [ ] Una /piazza/: solo scatole aperte, per interfaccia, e i fili fra loro. Controlla che
+  tutto sia alimentato e che i protocolli tornino, e dà solo i fili: la ConfigMap a chi
+  chiede, la NetworkPolicy a chi offre. I carichi restano dei loro sistemi.
+- [ ] Un'interfaccia che cambia si controlla contro la piazza prima del rilascio: chi
+  resterebbe senza filo si sa nella PR.
+- [ ] Una service mesh (mTLS, tentativi, canary) è un'altra lettura degli stessi fili, se un
+  caso la chiede: l'identità c'è già, è =:account=.
 
 * Che cosa non portare
 

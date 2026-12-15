@@ -53,7 +53,9 @@ PROVIDES are (PORT PROTOCOL NUMBER), REQUIRES (PORT PROTOCOL), and SETTINGS
 (defun cartone-box (name provides requires parts wires)
   "The box NAME: PARTS and the WIRES between them.
 It is seen from outside as PROVIDES and REQUIRES.
-PROVIDES and REQUIRES are (PORT PROTOCOL); a wire is (SOURCE SINK)."
+PROVIDES and REQUIRES are (PORT PROTOCOL); a wire is (SOURCE SINK).  What the
+box at the top provides may have WORDS for the world, (PORT PROTOCOL WORDS...):
+see `cartone-port-words'."
   (list 'box name provides requires parts wires))
 
 (defun cartone-raw (name resources provides)
@@ -110,7 +112,8 @@ Each is a list of (PORT PROTOCOL)."
            requires))
     (`(raw ,_ ,_ ,provides)
      (list (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides)))
-    (`(box ,_ ,provides ,requires ,_ ,_) (cons provides requires))))
+    (`(box ,_ ,provides ,requires ,_ ,_)
+     (cons (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port protocol)) provides) requires))))
 
 (defun cartone-closed-p (term)
   "Whether TERM requires nothing: it is a system, and it can be lowered."

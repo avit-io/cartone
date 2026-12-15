@@ -88,6 +88,8 @@ The cards know where they write, so nothing is said here of any of them."
         (format "the port %s of the unit" (nth-port (match-string 1 field))))
        ((string-match "\\`spec\\.replicas\\'" field)
         (format "the replicas of the unit, %s" (nth 3 node)))
+       ((string-match "\\`spec\\.\\(rules\\|tls\\|ingressClassName\\)" field)
+        (format "how the port %s is shown to the world (%s)" (cadr (cadr element)) field))
        ((string-match "envFrom" field) "the bindings of the ports it requires")
        ((string-match "\\`data\\." field) "what the wire tells the consumer")
        ((string-match "\\`metadata\\.name\\'" field) "its name, made from the path")
