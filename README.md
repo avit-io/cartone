@@ -69,7 +69,8 @@ Un sistema è un diagramma di cablaggio, e tutto il resto ne è una lettura.
 3. **L'uscita è un piano.** Da un sistema all'altro si passa per strati fissi (confini,
    indirizzi, fili, carichi), e il piano dice chi riavviare perché un suo filo è cambiato.
 
-Il disegno è in [docs/design.org](docs/design.org). Il libro, *Dal cartone al muro*, con gli
+Il disegno è in [docs/design.org](docs/design.org). Che cosa manca per sostituire un chart Helm è in
+[docs/todo.org](docs/todo.org). Il libro, *Dal cartone al muro*, con gli
 esempi valutati, è in [libro/](libro/README.org) e sul sito <https://avit-io.github.io/cartone/>;
 che cosa scrivere, caso per caso, lo dice [la guida](libro/guida.org).
 

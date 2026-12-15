@@ -1,0 +1,109 @@
+#+title: Cartone: da Helm a Cartone
+#+subtitle: I casi d'uso da coprire, per fasi
+
+Un chart Helm generico, uno per tutti i servizi, copre casi che Cartone non
+copre ancora. Qui ci sono i casi, e l'ordine in cui farli. Ogni fase è un
+commit, con le leggi che reggono e il libro aggiornato.
+
+* Che cosa c'è e che cosa manca
+
+| caso d'uso                                                | Cartone oggi                                  | fase |
+|-----------------------------------------------------------+-----------------------------------------------+------|
+| immagine, repliche fisse, porta, Service                  | c'è                                           | —    |
+| un servizio ne chiama un altro                            | c'è: un filo                                  | —    |
+| ambienti diversi                                          | c'è: una funzione che dà il termine           | 1, la guida |
+| variabili d'ambiente, cpu e memoria                       | manca                                         | 1    |
+| ServiceAccount con identità cloud                         | manca                                         | 1    |
+| registry, probe, utente non root, volumi, chiusura        | manca                                         | 1    |
+| autoscaling                                               | manca                                         | 2    |
+| metriche raccolte da fuori                                | manca, e la NetworkPolicy le blocca           | 2    |
+| CRD, risorse d'altri, database gestiti                    | manca                                         | 3    |
+| host, TLS, classe dell'Ingress, più endpoint, pesi DNS    | manca: l'Ingress è senza host                 | 4    |
+| job a orario                                              | manca                                         | 5    |
+| segreti                                                   | manca                                         | 6    |
+| consegna via GitOps                                       | manca                                         | 7    |
+
+Il primo worker si può migrare dopo le fasi 0-3 e 7; il primo servizio web
+vuole anche la 4.
+
+* DONE Fase 0: lo YAML dice il vero
+
+- [X] Le parole che YAML 1.1 legge come booleani (=on=, =True=) tra virgolette.
+- [X] Gli a capo e le tabulazioni in una stringa con il loro escape.
+- [X] =t= e =:false= come =true= e =false=.
+
+* TODO Fase 1: ciò che sta dentro il carico
+
+- [ ] =unit= prende un campo =settings=, un alist, nil di norma; in =cartone-unit*=
+  le parole =:env :resources :probes :account :pull :user :volumes :grace=.
+- [ ] Tutti i pattern su =unit= e =node=: interfaccia, sorgente, grafo, controllo,
+  spolvero, ritorno, e il generatore dei test.
+- [ ] Problemi: impostazione sconosciuta, con la più vicina; valore sbagliato;
+  variabile che ne copre una di un filo (=DB_HOST=).
+- [ ] =:account= fa un ServiceAccount con le annotazioni date; =:user= il
+  securityContext ristretto, completo.
+- [ ] =cartone-explain= dice i campi nuovi nelle parole del termine.
+- [ ] Nella guida, «Un sistema per più ambienti»: una funzione =(shop env)=.
+
+* TODO Fase 2: repliche elastiche e metriche
+
+- [ ] =:replicas= accetta =(MIN MAX PERCENTO)=: un HorizontalPodAutoscaler, e nessun
+  =replicas= nel Deployment, che ogni apply rimetterebbe. Problemi: il minimo
+  oltre il massimo; nessuna richiesta di cpu o memoria.
+- [ ] Un protocollo =metrics=: la porta non vuole un filo e non dà la nota =unused=;
+  fa un ServiceMonitor e la NetworkPolicy per il namespace di chi raccoglie.
+
+* TODO Fase 3: ciò che non è nostro
+
+- [ ] Un terzo costruttore, =raw=: un nome, risorse date come valori, porte offerte
+  con host e numero. Copre CRD, ruoli cloud, database gestiti, e i servizi non
+  ancora migrati.
+- [ ] Un filo da =raw= fa la ConfigMap e nessuna NetworkPolicy; =cartone-wiring= lo
+  esclude, e la legge =reach= resta vera.
+- [ ] Uno strato suo, prima dei carichi; =names= e =plan= valgono anche qui.
+
+* TODO Fase 4: il mondo
+
+- [ ] La porta che il sistema in cima offre prende opzioni: =:hosts :class :tls
+  :annotations=. =cartone-interface= le toglie; su una scatola interna sono un
+  problema.
+- [ ] Un Ingress per porta, con regole per host e TLS. Interno ed esterno sono due
+  porte sulla stessa sorgente; pesi DNS, redirect e CORS sono annotazioni.
+- [ ] Problemi: un host due volte; una porta non http verso il mondo; http verso il
+  mondo senza host.
+
+* TODO Fase 5: job a orario
+
+- [ ] =:schedule=, con cron, concorrenza, tentativi, scadenza e storia: un CronJob al
+  posto del Deployment. Un'unità a orario che offre porte, o con repliche
+  elastiche, è un problema.
+- [ ] Il piano non aspetta e non riavvia un CronJob: il prossimo giro legge la
+  ConfigMap nuova.
+
+* TODO Fase 6: segreti
+
+- [ ] =:secrets '((VARIABILE SECRET CHIAVE))=: solo riferimenti, mai il valore nel
+  termine. Chi riempie il Secret è un =raw=.
+
+* TODO Fase 7: la consegna
+
+- [ ] Una funzione batch che scrive =cartone-yaml= in un file, per un repository
+  GitOps.
+- [ ] Solo nell'esportazione, ciò che il piano fa e il GitOps no: l'ordine degli
+  strati, e il riavvio quando cambia un filo (un checksum delle ConfigMap).
+
+* TODO Fase 8: il passaggio
+
+- [ ] Tradurre un servizio web, un worker, un job e un servizio con più host, e
+  confrontare con =helm template=: ogni differenza è voluta, o è una voce qui.
+- [ ] Migrare affiancando, mai sopra: nomi e namespace cambiano, e il selettore di
+  un Deployment è immutabile. Un worker si ferma di là prima di partire di
+  qua, se il lavoro doppio fa danno.
+
+* Che cosa non portare
+
+- Valori che un chart accetta e non legge.
+- Nomi, indirizzi e account scelti da un =if= nel template: sono argomenti della
+  funzione d'ambiente.
+- StatefulSet, finché non ci sono dati veri: allora torna il punto «stato» del
+  [[file:design.org][disegno]].

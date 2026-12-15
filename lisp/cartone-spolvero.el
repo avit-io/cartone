@@ -27,6 +27,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'json)
 (require 'seq)
 (require 'subr-x)
 (require 'cartone)
@@ -393,15 +394,22 @@ The boxes are nested, and the edges go from who provides."
   "Whether VALUE is a map: a list of (SYMBOL . VALUE)."
   (and (consp value) (consp (car value)) (symbolp (caar value))))
 
+(defconst cartone--yaml-words '("true" "false" "null" "yes" "no" "on" "off" "y" "n")
+  "The words that YAML 1.1 reads as something else than a string, in any case.")
+
 (defun cartone--scalar (value)
-  "VALUE as a scalar of YAML."
+  "VALUE as a scalar of YAML.
+A string stays a string; t is true, :false is false, nil the empty map."
   (cond ((null value) "{}")
+        ((eq value t) "true")
+        ((eq value :false) "false")
         ((numberp value) (number-to-string value))
-        ((and (stringp value)
-              (string-match-p "\\`[A-Za-z/][-A-Za-z0-9./_]*\\(:[-A-Za-z0-9./_]+\\)?\\'" value)
-              (not (member value '("true" "false" "null" "yes" "no"))))
+        ((not (stringp value)) (prin1-to-string value))
+        ((and (string-match-p "\\`[A-Za-z/][-A-Za-z0-9./_]*\\(:[-A-Za-z0-9./_]+\\)?\\'" value)
+              (not (member (downcase value) cartone--yaml-words)))
          value)
-        (t (prin1-to-string value))))
+        ;; YAML reads the strings of JSON, escapes and all.
+        (t (json-encode-string value))))
 
 (defun cartone--yaml-lines (value indent)
   "The lines of the map or sequence VALUE, at INDENT."

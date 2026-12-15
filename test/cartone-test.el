@@ -399,6 +399,18 @@ A system without wires is not broken: HOW is none."
   (should (eq (car (cartone-explain (cartone-graph shop-v1) '(refused "Deployment/x/y" ((reason . "AlreadyExists")))))
               'stranger)))
 
+;;;; The YAML
+
+(ert-deftest cartone-yaml-keeps-the-type ()
+  "A string is read back as a string, whatever it looks like, and a boolean as a boolean."
+  (pcase-dolist (`(,value . ,text)
+                 `(("on" . "\"on\"") ("True" . "\"True\"") ("NO" . "\"NO\"") ("12" . "\"12\"") ("" . "\"\"")
+                   ("a\nb\tc\r" . "\"a\\nb\\tc\\r\"") ("say \"hi\" \\" . "\"say \\\"hi\\\" \\\\\"")
+                   ("perché no" . "\"perché no\"")
+                   ("postgres:16" . "postgres:16") ("online" . "online")
+                   (t . "true") (:false . "false") (12 . "12") (nil . "{}")))
+    (should (equal (cartone-yaml `(((key . ,value)))) (concat "key: " text)))))
+
 ;;;; The book
 
 (ert-deftest cartone-libro-is-current ()
