@@ -9,14 +9,16 @@ porta /offre/ o /chiede/, e parla un protocollo.
 #+begin_src emacs-lisp
 (cartone-unit* 'api :image "pay/api:2.1" :replicas 2
                :provides '((http http 8080))
-               :requires '((db postgres)))
+               :requires '((db postgres (DB_HOST :host) (DB_PORT :port))))
 #+end_src
 
 #+RESULTS:
-: (unit api "pay/api:2.1" 2 ((http http 8080)) ((db postgres)) nil)
+: (unit api "pay/api:2.1" 2 ((http http 8080)) ((db postgres (DB_HOST :host) (DB_PORT :port))) nil)
 
 Ciò che offre ha anche il numero della porta del container. Ciò che
-chiede no: dove sta chi offre, l'unità non lo sa, e non le serve saperlo.
+chiede no: dove sta chi offre, l'unità non lo sa, e non le serve saperlo. Dice
+solo in quali variabili il suo programma vuole leggerlo, =:host= e =:port=: i
+valori li mette il filo.
 
 I protocolli sono pochi, e sono dati:
 
@@ -35,7 +37,7 @@ cosa chiede, ciascuna porta con il suo protocollo.
 #+begin_src emacs-lisp
 (cartone-interface
  (cartone-unit* 'api :image "pay/api:2.1"
-                :provides '((http http 8080)) :requires '((db postgres))))
+                :provides '((http http 8080)) :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))))
 #+end_src
 
 #+RESULTS:
@@ -58,9 +60,9 @@ un worker sullo stesso database, che i pagamenti chiedono e non hanno:
   :requires '((db postgres))
   :parts (list (cartone-unit* 'api :image "pay/api:2.1" :replicas 2
                  :provides '((http http 8080))
-                 :requires '((db postgres)))
+                 :requires '((db postgres (DB_HOST :host) (DB_PORT :port))))
                (cartone-unit* 'worker :image "pay/worker:2.1"
-                 :requires '((db postgres))))
+                 :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))))
   :wires '(((self db) (api db))
            ((self db) (worker db))
            ((api http) (self api))))
@@ -123,15 +125,15 @@ Il negozio mette insieme un postgres, un front web e i pagamenti:
                  :provides '((sql postgres 5432)))
                (cartone-unit* 'web :image "shop/web:1.4" :replicas 3
                  :provides '((http http 8080))
-                 :requires '((pay http)))
+                 :requires '((pay http (PAY_URL (:text "http://" :host ":" :port)))))
                (cartone-box* 'payments
                  :provides '((api http))
                  :requires '((db postgres))
                  :parts (list (cartone-unit* 'api :image "pay/api:2.1" :replicas 2
                                 :provides '((http http 8080))
-                                :requires '((db postgres)))
+                                :requires '((db postgres (DB_HOST :host) (DB_PORT :port))))
                               (cartone-unit* 'worker :image "pay/worker:2.1"
-                                :requires '((db postgres))))
+                                :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))))
                  :wires '(((self db) (api db))
                           ((self db) (worker db))
                           ((api http) (self api)))))

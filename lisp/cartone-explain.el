@@ -100,9 +100,9 @@ The cards know where they write, so nothing is said here of any of them."
 (defun cartone--bindings (graph path)
   "What the unit at PATH of GRAPH reads from its wires.
 Each is (VARIABLES FROM CONFIGMAP)."
-  (seq-keep (pcase-lambda (`(edge (,ppath ,pport) (,cpath ,cport) ,protocol))
+  (seq-keep (pcase-lambda (`(edge (,ppath ,pport) (,cpath ,cport) . ,_))
               (when (equal cpath path)
-                (list (mapconcat (lambda (told) (symbol-name (car told))) (cartone-binding cport protocol "" 0) ", ")
+                (list (mapconcat (lambda (tell) (symbol-name (car tell))) (cartone-tells graph path cport) ", ")
                       (format "%s, port %s" (cartone-path-text ppath) pport)
                       (format "ConfigMap %s/%s" (cartone--namespace path) (cartone--binding-name path cport)))))
             (nth 2 graph)))

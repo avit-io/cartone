@@ -31,7 +31,7 @@
           :edges nil
           :boundaries nil
           :outs (seq-map (lambda (provide) (list (car provide) 'at path (car provide))) provides)
-          :ins (seq-map (pcase-lambda (`(,port ,protocol)) (list port (list path port protocol)))
+          :ins (seq-map (pcase-lambda (`(,port ,protocol . ,_)) (list port (list path port protocol)))
                         requires))))
 
 (defun cartone--raw-reading (path term)

@@ -258,6 +258,27 @@ round, nil a wire that is not there.  SEEN are the wires passed."
                                   :wants (cartone-setting name :wants)))
                (funcall (cartone-setting name :check) value unit)))))
 
+(defun cartone--tell-p (tell)
+  "Whether TELL is (VARIABLE VALUE), as `cartone-told' reads it."
+  (pcase tell
+    (`(,(and variable (pred symbolp)) ,value)
+     (and (cartone--like-p cartone--variable variable)
+          (pcase value
+            ((or :host :port) t)
+            (`(:text . ,(and parts (pred consp) (pred proper-list-p)))
+             (seq-every-p (lambda (part) (or (stringp part) (memq part '(:host :port)))) parts)))))))
+
+(defun cartone--told-twice (path requires)
+  "The variables that REQUIRES, of the unit at PATH, tell more than once."
+  (let ((told (seq-mapcat (lambda (port)
+                            (pcase port
+                              ((and `(,_ ,_ . ,tells) (guard (proper-list-p tells))) (seq-keep #'car-safe tells))))
+                          requires)))
+    (seq-keep (lambda (variable)
+                (when (> (seq-count (lambda (one) (eq one variable)) told) 1)
+                  (cartone-problem 'told-twice :at path :variable variable)))
+              (seq-uniq told))))
+
 (defun cartone--own (path term)
   "What is wrong with the names and the ports of TERM at PATH."
   (let* ((interface (cartone-interface term))
@@ -291,10 +312,19 @@ round, nil a wire that is not there.  SEEN are the wires passed."
                    (nth 4 term))
          (seq-keep (lambda (port)
                      (pcase port
-                       ((or `(,_) `(,_ ,_)) nil)     ; with no protocol it is said already
-                       (_ (cartone-problem 'bad-port :at path :found port :wants "(PORT PROTOCOL): (db postgres)"))))
+                       (`(,_) nil)                   ; with no protocol it is said already
+                       (`(,name ,protocol) (cartone-problem 'untold :at path :port name :protocol protocol))
+                       ((and `(,name ,_ . ,tells) (guard (proper-list-p tells)))
+                        (when-let* ((wrong (seq-find (lambda (tell) (not (cartone--tell-p tell))) tells)))
+                          (cartone-problem 'bad-tell :at path :port name :found wrong)))
+                       (_ (cartone-problem 'bad-port :at path :found port :wants "(PORT PROTOCOL (VARIABLE VALUE)...): (db postgres (DB_HOST :host))"))))
                    (nth 5 term))
+         (cartone--told-twice path (nth 5 term))
          (seq-mapcat (lambda (setting) (cartone--setting path term setting)) settings)))
+       (`(box ,_ ,_ ,requires . ,_)
+        (seq-keep (lambda (port)
+                    (when (cdr-safe (cdr-safe port)) (cartone-problem 'box-told :at path :found port)))
+                  requires))
        (`(raw ,_ ,resources ,provides)
         (append
          (seq-keep (lambda (resource)
@@ -479,7 +509,30 @@ A title with its place, then what is wrong and what to do."
 (cartone-deftext bad-port "not a port" (at found wants)
   (format "The unit %s has this among its ports:" (cartone-path-text at))
   (list 'code found)
-  (format "What a unit provides is (PORT PROTOCOL NUMBER), and what it requires (PORT PROTOCOL). Here it wants %s." wants))
+  (format "What a unit provides is (PORT PROTOCOL NUMBER), and what it requires (PORT PROTOCOL (VARIABLE VALUE)...). Here it wants %s." wants))
+
+(cartone-deftext untold "a port that does not say its variables" (at port protocol)
+  (format "The unit %s requires %s, and does not say in which variables its program reads where it is."
+          (cartone-path-text at) port)
+  "Say their names, as the program has them:"
+  (let ((variable (lambda (what) (intern (format "%s_%s" (upcase (format "%s" port)) what)))))
+    (list 'code `(,port ,protocol (,(funcall variable "HOST") :host) (,(funcall variable "PORT") :port)))))
+
+(cartone-deftext bad-tell "not a way to tell an address" (at port found)
+  (format "The unit %s has this for its port %s:" (cartone-path-text at) port)
+  (list 'code found)
+  "It is (VARIABLE VALUE), and the value is :host, :port, or a text made of them:"
+  (list 'code '(DB_URL (:text "postgres://" :host ":" :port "/shop"))))
+
+(cartone-deftext told-twice "one variable, told twice" (at variable)
+  (format "The ports that the unit %s requires tell %s more than once, and its program would read only one."
+          (cartone-path-text at) variable)
+  "Give each its own name.")
+
+(cartone-deftext box-told "a box is told nothing" (at found)
+  (format "The box %s has this among the ports it requires:" (cartone-path-text at))
+  (list 'code found)
+  "A box runs no program: it passes the port on, (PORT PROTOCOL), and the unit inside that uses it says its variables.")
 
 (cartone-deftext bad-resource "not a resource" (at found why)
   (format "A resource of the raw %s has this:" (cartone-path-text at))

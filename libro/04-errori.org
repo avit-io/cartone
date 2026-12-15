@@ -192,7 +192,7 @@ fuori:
         (cartone-check
          (cartone-box* 'payments
                        :parts (list (cartone-unit* 'worker :image "pay/worker:2.1"
-                                                   :requires '((db postgres))))))))
+                                                   :requires '((db postgres (DB_HOST :host) (DB_PORT :port)))))))))
 #+end_src
 
 #+RESULTS:

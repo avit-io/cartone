@@ -69,6 +69,8 @@ metadata:
     cartone.avit.io/consumer: shop.payments.api
     cartone.avit.io/consumer-port: db
     cartone.avit.io/protocol: postgres
+  annotations:
+    cartone.avit.io/tells: "((DB_HOST :host) (DB_PORT :port))"
 data:
   DB_HOST: pg.shop.svc.cluster.local
   DB_PORT: "5432"

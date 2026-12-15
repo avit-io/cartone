@@ -14,7 +14,7 @@ Un termine è una somma di Sinopia (=cartone-term=):
 
 #+begin_src emacs-lisp :eval no
 (unit NAME IMAGE REPLICAS PROVIDES REQUIRES SETTINGS)   ; PROVIDES: (PORTA PROTOCOLLO NUMERO)
-(box  NAME PROVIDES REQUIRES PARTS WIRES)      ; REQUIRES: (PORTA PROTOCOLLO); WIRES: (SORGENTE POZZO)
+(box  NAME PROVIDES REQUIRES PARTS WIRES)      ; REQUIRES: (PORTA PROTOCOLLO), e nell'unità anche (VARIABILE VALORE)...; WIRES: (SORGENTE POZZO)
 (raw  NAME RESOURCES PROVIDES)                ; PROVIDES: (PORTA PROTOCOLLO NUMERO HOST)
 #+end_src
 
@@ -24,6 +24,11 @@ che una parte offre, o la scatola chiede: =(self p)=) a un pozzo (ciò che
 una parte chiede, o la scatola offre). Ogni pozzo ha un filo solo; una
 sorgente quanti ne vuole. Un sistema è un termine chiuso: non chiede
 niente.
+
+Chi chiede dice anche in quali variabili il suo programma legge dove sta chi
+offre: =(db postgres (PGHOST :host) (PGPORT :port))=. È obbligatorio: un nome
+scelto da Cartone sarebbe un'assunzione che nel termine non si vede. Lo dice
+l'unità, che ha un programma; una scatola passa il filo e basta.
 
 È l'operad dei diagrammi di cablaggio orientati: le scatole sono le
 operazioni, le interfacce i tipi, sostituire una scatola a una parte è la
