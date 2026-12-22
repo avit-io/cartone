@@ -99,7 +99,7 @@ Serve Emacs 30.1 o più recente, e Sinopia clonato accanto. La CI lo prova su Em
 make test       # le leggi, come test di ERT, e il libro aggiornato
 make compile    # nessun avviso passa
 make libro      # rivaluta gli esempi del libro
-make site       # il libro come sito, in _build/cartone (i colori sono di ../ocra)
+make site       # il libro come sito, in _build/cartone (lo scrive ../ocra)
 nix flake check # tutto, da zero
 ```
 
@@ -128,4 +128,4 @@ Un'unità è un Deployment: dati e segreti sono fuori, come dice il disegno.
 
 - [Sinopia](https://github.com/avit-io/sinopia): le somme e le leggi, su cui Cartone poggia.
 - [Concione](https://github.com/avit-io/concione): messaggi a repository; il bordo di Cartone.
-- [Ocra](https://github.com/avit-io/ocra): i colori del sito.
+- [Ocra](https://github.com/avit-io/ocra): scrive il sito.

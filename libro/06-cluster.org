@@ -19,7 +19,7 @@ ConfigMap e degli Ingress, i confini dai Namespace.
 
 Su un cluster vero anche altri scrivono: un HPA cambia le copie, un
 operatore aggiunge un sidecar. La legge giusta lì è quella di una lente,
-con ciò che non è nostro come complemento; il [[file:../docs/design.org][disegno]] dice come.
+con ciò che non è nostro come complemento; il [[https://github.com/avit-io/cartone/blob/main/docs/design.org][disegno]] dice come.
 
 * Chi può parlare con chi
 

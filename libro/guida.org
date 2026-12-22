@@ -389,7 +389,7 @@ nix run .#command -- plan main/shop pr/shop
 Argo applica senza un piano, quindi le risorse portano con sé l'ordine, in
 ondate, e nel template di ogni carico un'impronta di ciò che i suoi pod
 leggono all'avvio: se cambia un filo, cambia l'impronta, e i pod
-ripartono. Come si installa è in [[file:../docs/argocd.org][docs/argocd.org]].
+ripartono. Come si installa è in [[https://github.com/avit-io/cartone/blob/main/docs/argocd.org][docs/argocd.org]].
 
 * Sapere che cosa non va
 
