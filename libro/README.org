@@ -1,6 +1,7 @@
 #+title: Dal cartone al muro
 #+subtitle: Sistemi per cablaggio, e Kubernetes come spolvero
 #+property: header-args:emacs-lisp :results value verbatim :lexical yes
+#+repository: https://github.com/avit-io/cartone
 
 Il cartone è il disegno a grandezza naturale di un affresco. Per portarlo
 sul muro lo si buca lungo le linee e ci si batte sopra un sacchetto di
