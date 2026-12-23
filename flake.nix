@@ -5,8 +5,10 @@
   inputs.nixpkgs.follows = "sinopia/nixpkgs";
   # Ocra, for the colours of the site: the one Sinopia has.
   inputs.ocra.follows = "sinopia/ocra";
+  # Taccuino: the skills taken from others, written in .agents/skills and checked. It has no inputs.
+  inputs.taccuino.url = "github:avit-io/taccuino";
 
-  outputs = { self, nixpkgs, sinopia, ocra }:
+  outputs = { self, nixpkgs, sinopia, ocra, taccuino }:
     let
       # shortcut: x86_64-linux only, like Sinopia; genAttrs over systems when needed.
       system = "x86_64-linux";
@@ -15,6 +17,13 @@
       # The site: the book (libro/), a page a chapter, as Ocra writes a folder of Org. Nothing is
       # evaluated: the answers are in the files.
       site = import "${ocra}/nix/libro.nix" pkgs { name = "cartone"; src = ./libro; };
+
+      # The skills for who works here, those of Sinopia: how code is written, and how it is changed.
+      # nix run .#skills writes them in .agents/skills.
+      skills = taccuino.lib.compose pkgs {
+        root = ./.;
+        from = { inherit (sinopia.lib.skills) good-parts law-first refactoring; };
+      };
 
       version = "0.2.1";
 
@@ -75,10 +84,14 @@
         inherit site;
         # nix run .#command -- render DIR; nix build .#image → the sidecar of Argo CD
         inherit command image;
+        # nix run .#skills → the skills of others, as flake.lock has them, in .agents/skills
+        skills = skills.program;
       };
 
       checks.${system} = {
         inherit site;
+        # The skills in the repository are those of flake.lock.
+        skills = skills.check;
         # The command, called as Argo CD does: nobody's home, no locale, and what it is given is not Lisp.
         command = pkgs.runCommand "cartone-command" { } ''
           run() { env -i HOME=/nonexistent CARTONE_WALL=${./examples/gitops/wall.eld} ${command}/bin/cartone "$@"; }
